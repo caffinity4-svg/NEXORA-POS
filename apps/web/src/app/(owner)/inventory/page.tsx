@@ -671,9 +671,9 @@ export default function InventoryPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
           {/* Main Tab Switcher */}
-          <div className="flex rounded-xl bg-navy-950/80 border border-navy-800 p-1">
+          <div className="flex flex-wrap rounded-xl bg-navy-950/80 border border-navy-800 p-1 max-w-full">
             {[
               { key: "stock", label: isBn ? "স্টক ও লেজার" : "Stock & Ledger", icon: Boxes },
               { key: "requisitions", label: isBn ? `বাজার রিকুইজিশন (${requisitions.filter((r) => r.status === "PENDING").length})` : `Bazar Requisition (${requisitions.filter((r) => r.status === "PENDING").length})`, icon: ShoppingBag },
