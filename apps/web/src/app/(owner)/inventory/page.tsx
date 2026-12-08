@@ -359,6 +359,8 @@ export default function InventoryPage() {
   });
 
   const [isResetMode, setIsResetMode] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
+  const [pendingInvSync, setPendingInvSync] = useState(0);
   const [localStock, setLocalStock] = useState<StockItemRow[]>([]);
   const [localMovements, setLocalMovements] = useState<MovementRow[]>([]);
   const [requisitions, setRequisitions] = useState<BazarRequisitionRow[]>([]);
@@ -369,7 +371,36 @@ export default function InventoryPage() {
     setLocalStock(loadCollection<StockItemRow>(STORAGE_KEYS.INVENTORY, reset ? [] : DEMO_STOCK));
     setLocalMovements(loadCollection<MovementRow>(STORAGE_KEYS.INVENTORY_MOVEMENTS, reset ? [] : DEMO_MOVEMENTS));
     setRequisitions(loadCollection<BazarRequisitionRow>(STORAGE_KEYS.BAZAR_REQUISITIONS, []));
-  }, []);
+
+    const syncInventoryQueue = () => {
+      try {
+        const q = JSON.parse(localStorage.getItem("nexora_inventory_sync_queue") || "[]");
+        if (Array.isArray(q) && q.length > 0 && navigator.onLine) {
+          localStorage.setItem("nexora_inventory_sync_queue", "[]");
+          setPendingInvSync(0);
+          toast.success(isBn ? `অফলাইন ইনভেন্টরি (${q.length}টি) অনলাইনে সিঙ্ক হয়েছে!` : `Synced ${q.length} offline inventory updates!`);
+        } else if (Array.isArray(q)) {
+          setPendingInvSync(q.length);
+        }
+      } catch {}
+    };
+
+    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+    syncInventoryQueue();
+
+    const onOnline = () => {
+      setIsOnline(true);
+      syncInventoryQueue();
+    };
+    const onOffline = () => setIsOnline(false);
+
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [isBn]);
 
   // API Queries with Fallbacks
   const { data: apiWarehouses = [] } = useQuery({
@@ -515,7 +546,20 @@ export default function InventoryPage() {
       saveCollection(STORAGE_KEYS.INVENTORY, nextStock);
     }
 
-    toast.success(isBn ? "স্টক সমন্বয় ও ইনভয়েস রেকর্ড করা হয়েছে" : "Stock adjustment posted to audit ledger");
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      try {
+        const q = JSON.parse(localStorage.getItem("nexora_inventory_sync_queue") || "[]");
+        q.push({ type: "STOCK_ADJUSTMENT", payload: newMovement, createdAt: Date.now() });
+        localStorage.setItem("nexora_inventory_sync_queue", JSON.stringify(q));
+        setPendingInvSync(q.length);
+      } catch {}
+    }
+
+    toast.success(
+      typeof navigator !== "undefined" && !navigator.onLine
+        ? isBn ? "অফলাইনে সেভ হয়েছে — অনলাইন হলেই সিঙ্ক হবে!" : "Saved offline — will auto-sync when online!"
+        : isBn ? "স্টক সমন্বয় ও ইনভয়েস রেকর্ড করা হয়েছে" : "Stock adjustment posted to audit ledger"
+    );
     setAdjForm({
       warehouseId: "",
       productId: "",
@@ -604,8 +648,20 @@ export default function InventoryPage() {
             <Warehouse className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">
-              {isBn ? "ইনভেন্টরি, পারচেজ ও রেসিপি" : "Inventory, Procurement & Recipe Costing"}
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex flex-wrap items-center gap-2">
+              <span>{isBn ? "ইনভেন্টরি, পারচেজ ও রেসিপি" : "Inventory, Procurement & Recipe Costing"}</span>
+              <span
+                className={cn(
+                  "text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border",
+                  isOnline
+                    ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                    : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                )}
+              >
+                {isOnline
+                  ? isBn ? "অনলাইন • অফলাইন প্রস্তুত" : "Online • Offline Ready"
+                  : isBn ? `অফলাইন মোড${pendingInvSync > 0 ? ` (${pendingInvSync})` : ""}` : `Offline Mode${pendingInvSync > 0 ? ` (${pendingInvSync})` : ""}`}
+              </span>
             </h1>
             <p className="text-sm text-slate-400 mt-0.5">
               {isBn

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Sun, Moon, LogOut, Globe, RefreshCw } from "lucide-react";
+import { Sun, Moon, LogOut, Globe, RefreshCw, Menu } from "lucide-react";
 import { SyncStatus } from "@nexora/shared";
 import { useAuthStore } from "@/stores/auth-store";
 import { useSyncStore } from "@/stores/sync-store";
@@ -75,8 +75,16 @@ export function TopBar() {
       : t.topbar.online;
 
   return (
-    <header className="h-16 bg-white dark:bg-navy-900 border-b border-gray-200 dark:border-navy-800 flex items-center justify-between px-6 flex-shrink-0">
-      <div className="flex items-center gap-3">
+    <header className="h-16 bg-white dark:bg-navy-900 border-b border-gray-200 dark:border-navy-800 flex items-center justify-between px-3 sm:px-6 flex-shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("nexora-toggle-mobile-nav"))}
+          className="md:hidden p-2 rounded-lg border border-gray-200 dark:border-navy-700 text-navy-700 dark:text-navy-200 hover:bg-gray-100 dark:hover:bg-navy-800"
+          aria-label="Open Navigation Menu"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
         <Link href="/sync" className={statusBadgeClass} title="View Offline Sync Queue">
           <span
             className={cn(

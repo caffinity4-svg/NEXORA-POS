@@ -1,4 +1,5 @@
 "use client";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -20,6 +21,7 @@ import {
   Sparkles,
   CreditCard,
   Shield,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
@@ -29,6 +31,17 @@ export function OwnerSidebar() {
   const pathname = usePathname();
   const language = useAuthStore((s) => s.language);
   const t = useTranslations(language);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    const toggle = () => setMobileOpen((prev) => !prev);
+    window.addEventListener("nexora-toggle-mobile-nav", toggle);
+    return () => window.removeEventListener("nexora-toggle-mobile-nav", toggle);
+  }, []);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
 
   const nav = [
     { href: "/dashboard", label: t.nav.dashboard, icon: LayoutDashboard },
@@ -51,9 +64,9 @@ export function OwnerSidebar() {
     { href: "/admin", label: "Super Admin", icon: Shield },
   ];
 
-  return (
-    <aside className="w-64 flex-shrink-0 bg-navy-900 text-white flex flex-col border-r border-navy-800">
-      <div className="px-5 py-5 border-b border-navy-800">
+  const sidebarContent = (
+    <aside className="w-64 h-full flex-shrink-0 bg-navy-900 text-white flex flex-col border-r border-navy-800">
+      <div className="px-5 py-5 border-b border-navy-800 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-gold-500 flex items-center justify-center shadow-sm">
             <span className="text-navy-900 font-extrabold text-lg">N</span>
@@ -67,6 +80,14 @@ export function OwnerSidebar() {
             </span>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(false)}
+          className="md:hidden p-1.5 rounded-lg text-navy-300 hover:text-white hover:bg-navy-800"
+          aria-label="Close Menu"
+        >
+          <X className="w-5 h-5" />
+        </button>
       </div>
 
       <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1 scrollbar-thin">
@@ -80,6 +101,7 @@ export function OwnerSidebar() {
             <Link
               key={item.href}
               href={item.href}
+              onClick={() => setMobileOpen(false)}
               className={cn(
                 "flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150",
                 isActive
@@ -99,5 +121,23 @@ export function OwnerSidebar() {
         <span className="w-2 h-2 rounded-full bg-emerald-400" title="System Healthy" />
       </div>
     </aside>
+  );
+
+  return (
+    <>
+      {/* Desktop / Windows Sidebar */}
+      <div className="hidden md:flex h-full">{sidebarContent}</div>
+
+      {/* Mobile Slide-Over Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="relative z-10 h-full">{sidebarContent}</div>
+        </div>
+      )}
+    </>
   );
 }

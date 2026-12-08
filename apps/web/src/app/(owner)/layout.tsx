@@ -10,7 +10,7 @@ export default function OwnerLayout({ children }: { children: React.ReactNode })
         <OwnerSidebar />
         <div className="flex-1 flex flex-col overflow-hidden">
           <TopBar />
-          <main className="flex-1 overflow-auto p-6">{children}</main>
+          <main className="flex-1 overflow-auto p-3 sm:p-6">{children}</main>
         </div>
         <AiCopilotWidget />
       </div>
