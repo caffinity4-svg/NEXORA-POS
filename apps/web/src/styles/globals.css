@@ -1,0 +1,58 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-primary: #0f1629;
+    --color-accent:  #d4af37;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply text-navy-900;
+  }
+
+  /* Bengali text support */
+  [lang="bn"], .bn {
+    font-family: "Noto Sans Bengali", sans-serif;
+  }
+}
+
+@layer components {
+  /* POS Terminal optimizations */
+  .pos-grid {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    gap: 1rem;
+    height: calc(100vh - 64px);
+  }
+
+  /* Touch target minimum size for POS */
+  .pos-btn {
+    @apply min-h-[52px] min-w-[52px] touch-manipulation select-none;
+  }
+
+  /* Thermal receipt preview */
+  .receipt-thermal {
+    @apply font-mono text-xs leading-tight w-[280px] bg-white text-black p-4;
+  }
+
+  /* Status badges */
+  .badge-online   { @apply inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5; }
+  .badge-offline  { @apply inline-flex items-center gap-1 text-xs font-medium text-gray-600 bg-gray-100 border border-gray-200 rounded-full px-2.5 py-0.5; }
+  .badge-syncing  { @apply inline-flex items-center gap-1 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-0.5; }
+  .badge-conflict { @apply inline-flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-0.5; }
+  .badge-failed   { @apply inline-flex items-center gap-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-full px-2.5 py-0.5; }
+}
+
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #d4af37 transparent;
+  }
+}

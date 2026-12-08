@@ -1,0 +1,19 @@
+import { OwnerSidebar } from "@/components/layout/owner-sidebar";
+import { TopBar } from "@/components/layout/top-bar";
+import { SubscriptionLockGuard } from "@/components/auth/subscription-lock-guard";
+import { AiCopilotWidget } from "@/components/ai/ai-copilot-widget";
+
+export default function OwnerLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <SubscriptionLockGuard>
+      <div className="flex h-screen bg-gray-50 dark:bg-navy-950">
+        <OwnerSidebar />
+        <div className="flex-1 flex flex-col overflow-hidden">
+          <TopBar />
+          <main className="flex-1 overflow-auto p-6">{children}</main>
+        </div>
+        <AiCopilotWidget />
+      </div>
+    </SubscriptionLockGuard>
+  );
+}

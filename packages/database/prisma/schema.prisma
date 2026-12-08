@@ -1,0 +1,1702 @@
+// NEXORA POS — Complete Prisma Schema
+// Every financial field uses Decimal — never Float
+// All tenant-owned tables scoped by tenantId
+// Soft deletion via deletedAt where appropriate
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [uuidOssp(map: "uuid-ossp"), pgTrgm(map: "pg_trgm"), pgcrypto]
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+  TRIAL
+}
+
+enum BranchType {
+  MAIN
+  BRANCH
+  KIOSK
+  WAREHOUSE
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  LOCKED
+}
+
+enum DeviceType {
+  POS_TERMINAL
+  KDS
+  BDS
+  KIOSK
+  TABLET
+  MOBILE
+}
+
+enum DeviceStatus {
+  ACTIVE
+  INACTIVE
+  OFFLINE
+}
+
+enum IndustryMode {
+  CAFE
+  RESTAURANT
+  SUPERMARKET
+  RETAIL
+  HOTEL
+  BAKERY
+  GENERAL
+}
+
+enum ProductType {
+  SIMPLE
+  VARIANT
+  COMPOSITE
+  SERVICE
+}
+
+enum StockMovementType {
+  PURCHASE_IN
+  SALE_OUT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  TRANSFER_IN
+  TRANSFER_OUT
+  RETURN_IN
+  RETURN_OUT
+  WASTE
+  PRODUCTION_IN
+  PRODUCTION_OUT
+  OPENING_STOCK
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  PARTIAL
+  RECEIVED
+  CANCELLED
+}
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+  DELIVERY
+  ONLINE
+  DRIVE_THRU
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  SERVED
+  CLOSED
+  VOIDED
+  REFUNDED
+}
+
+enum OrderItemStatus {
+  PENDING
+  SENT_TO_KITCHEN
+  PREPARING
+  READY
+  SERVED
+  VOIDED
+}
+
+enum TableStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+  CLEANING
+  INACTIVE
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BKASH
+  NAGAD
+  ROCKET
+  SSLCOMMERZ
+  COMPLIMENTARY
+  CREDIT
+  MIXED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REFUNDED
+  PARTIAL_REFUND
+}
+
+enum RefundStatus {
+  PENDING
+  APPROVED
+  PROCESSED
+  REJECTED
+}
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  TEMPORARY
+}
+
+enum SalaryType {
+  MONTHLY
+  HOURLY
+  DAILY
+  COMMISSION
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum PayrollStatus {
+  DRAFT
+  APPROVED
+  PAID
+}
+
+enum ExpenseStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  PAID
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+  COGS
+  CONTRA
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum JournalEntryType {
+  SALE
+  PURCHASE
+  PAYMENT
+  REFUND
+  EXPENSE
+  PAYROLL
+  INVENTORY_ADJUSTMENT
+  MANUAL
+  REVERSAL
+  OPENING_BALANCE
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
+enum AccountingPeriodStatus {
+  OPEN
+  CLOSED
+  LOCKED
+}
+
+enum LoyaltyTransactionType {
+  EARN
+  REDEEM
+  EXPIRE
+  ADJUST
+  BONUS
+}
+
+enum NotificationType {
+  LOW_STOCK
+  ORDER_UPDATE
+  PAYMENT
+  SYSTEM
+  AI_INSIGHT
+  PAYROLL
+  ATTENDANCE
+}
+
+enum SyncEventStatus {
+  PENDING
+  PROCESSING
+  SYNCED
+  FAILED
+  CONFLICT
+  SKIPPED
+}
+
+enum SyncEventType {
+  ORDER_CREATED
+  ORDER_UPDATED
+  ORDER_ITEM_ADDED
+  ORDER_ITEM_REMOVED
+  PAYMENT_RECORDED
+  CASH_SESSION_OPENED
+  CASH_SESSION_CLOSED
+  CUSTOMER_CREATED
+  CUSTOMER_UPDATED
+  STOCK_ADJUSTMENT
+  REFUND_ISSUED
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+enum BillingCycle {
+  MONTHLY
+  ANNUAL
+}
+
+enum ReceiptType {
+  THERMAL_58MM
+  THERMAL_80MM
+  A4_INVOICE
+  PDF
+}
+
+// ============================================================
+// 1. SAAS PLATFORM
+// ============================================================
+
+model Plan {
+  id           String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name         String
+  slug         String   @unique
+  description  String?
+  monthlyPrice Decimal  @db.Decimal(10, 2)
+  annualPrice  Decimal  @db.Decimal(10, 2)
+  maxBranches  Int      @default(1)
+  maxUsers     Int      @default(5)
+  maxProducts  Int      @default(500)
+  features     Json     @default("{}")
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Tenant {
+  id             String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name           String
+  slug           String       @unique
+  email          String       @unique
+  phone          String?
+  address        String?
+  logoUrl        String?
+  status         TenantStatus @default(TRIAL)
+  industryMode   IndustryMode @default(GENERAL)
+  settings       Json         @default("{}")
+  timezone       String       @default("Asia/Dhaka")
+  currency       String       @default("BDT")
+  currencySymbol String       @default("৳")
+  language       String       @default("en")
+  taxNumber      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+
+  subscription   Subscription?
+  branches       Branch[]
+  users          User[]
+  roles          Role[]
+  products       Product[]
+  categories     Category[]
+  customers      Customer[]
+  orders         Order[]
+  employees      Employee[]
+  expenses       Expense[]
+  journalEntries JournalEntry[]
+  accounts       Account[]
+  notifications  Notification[]
+  aiInsights     AIInsight[]
+  syncEvents     OfflineSyncEvent[]
+
+  @@map("tenants")
+}
+
+model Subscription {
+  id                 String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId           String             @unique @db.Uuid
+  planId             String             @db.Uuid
+  status             SubscriptionStatus @default(TRIAL)
+  billingCycle       BillingCycle       @default(MONTHLY)
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  trialEndsAt        DateTime?
+  cancelledAt        DateTime?
+  amount             Decimal            @db.Decimal(10, 2)
+  currency           String             @default("BDT")
+  paymentMethod      String?
+  externalId         String? // Payment gateway subscription ID
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  plan   Plan   @relation(fields: [planId], references: [id])
+
+  @@map("subscriptions")
+}
+
+// ============================================================
+// 2. USERS & AUTHENTICATION
+// ============================================================
+
+model User {
+  id               String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId         String?    @db.Uuid // null for Super Admin
+  email            String     @unique
+  passwordHash     String
+  name             String
+  phone            String?
+  avatarUrl        String?
+  status           UserStatus @default(ACTIVE)
+  isSuperAdmin     Boolean    @default(false)
+  failedLoginCount Int        @default(0)
+  lockedUntil      DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  deletedAt        DateTime?
+
+  tenant         Tenant?         @relation(fields: [tenantId], references: [id])
+  refreshTokens  RefreshToken[]
+  userRoles      UserRole[]
+  auditLogs      AuditLog[]
+  passwordResets PasswordReset[]
+  cashSessions   CashSession[]
+  notifications  Notification[]
+
+  @@index([tenantId])
+  @@index([email])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique // SHA-256 of the actual token
+  family    String    @db.Uuid // Token family for reuse detection
+  expiresAt DateTime
+  revokedAt DateTime?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([family])
+  @@map("refresh_tokens")
+}
+
+model PasswordReset {
+  id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
+}
+
+model Role {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId    String   @db.Uuid
+  name        String
+  description String?
+  isSystem    Boolean  @default(false) // System roles cannot be deleted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id])
+  userRoles   UserRole[]
+  permissions RolePermission[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  resource    String // e.g. 'products', 'orders', 'reports'
+  action      String // e.g. 'read', 'write', 'delete', 'refund'
+  description String?
+  createdAt   DateTime @default(now())
+
+  rolePermissions RolePermission[]
+
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId    String   @db.Uuid
+  roleId    String   @db.Uuid
+  branchId  String?  @db.Uuid // Null = all branches
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId, branchId])
+  @@map("user_roles")
+}
+
+model AuditLog {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId   String?  @db.Uuid
+  userId     String?  @db.Uuid
+  action     String // e.g. 'USER_LOGIN', 'JOURNAL_POSTED'
+  resource   String? // e.g. 'JournalEntry'
+  resourceId String?
+  oldValue   Json?
+  newValue   Json?
+  ipAddress  String?
+  userAgent  String?
+  sessionId  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([resource, resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================================
+// 3. BUSINESS STRUCTURE
+// ============================================================
+
+model Branch {
+  id        String     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId  String     @db.Uuid
+  name      String
+  type      BranchType @default(BRANCH)
+  address   String?
+  phone     String?
+  email     String?
+  timezone  String     @default("Asia/Dhaka")
+  currency  String     @default("BDT")
+  taxNumber String?
+  isDefault Boolean    @default(false)
+  isActive  Boolean    @default(true)
+  settings  Json       @default("{}")
+  logoUrl   String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  deletedAt DateTime?
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id])
+  devices      Device[]
+  warehouses   Warehouse[]
+  orders       Order[]
+  cashSessions CashSession[]
+  employees    Employee[]
+  diningAreas  DiningArea[]
+  tables       Table[]
+
+  @@index([tenantId])
+  @@map("branches")
+}
+
+model Device {
+  id         String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId   String       @db.Uuid
+  branchId   String       @db.Uuid
+  type       DeviceType
+  identifier String // Hardware ID or UUID
+  name       String
+  status     DeviceStatus @default(ACTIVE)
+  lastSeenAt DateTime?
+  metadata   Json         @default("{}")
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  branch       Branch             @relation(fields: [branchId], references: [id])
+  cashSessions CashSession[]
+  syncEvents   OfflineSyncEvent[]
+
+  @@unique([tenantId, identifier])
+  @@index([tenantId])
+  @@index([branchId])
+  @@map("devices")
+}
+
+// ============================================================
+// 4. PRODUCTS & CATALOG
+// ============================================================
+
+model Category {
+  id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  namebn    String? // Bengali name
+  parentId  String?  @db.Uuid
+  sortOrder Int      @default(0)
+  imageUrl  String?
+  color     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id])
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryHierarchy")
+  products Product[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([parentId])
+  @@map("categories")
+}
+
+model Product {
+  id             String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId       String        @db.Uuid
+  categoryId     String?       @db.Uuid
+  name           String
+  namebn         String?
+  description    String?
+  type           ProductType   @default(SIMPLE)
+  sku            String?
+  barcode        String?
+  basePrice      Decimal       @db.Decimal(18, 4)
+  costPrice      Decimal       @default(0) @db.Decimal(18, 4)
+  taxRate        Decimal       @default(0) @db.Decimal(6, 4)
+  imageUrl       String?
+  unit           String        @default("pcs")
+  isActive       Boolean       @default(true)
+  isFavorite     Boolean       @default(false)
+  trackInventory Boolean       @default(true)
+  industryMode   IndustryMode?
+  sortOrder      Int           @default(0)
+  metadata       Json          @default("{}")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  deletedAt      DateTime?
+  createdBy      String?       @db.Uuid
+
+  tenant         Tenant             @relation(fields: [tenantId], references: [id])
+  category       Category?          @relation(fields: [categoryId], references: [id])
+  variants       ProductVariant[]
+  barcodes       Barcode[]
+  modifiers      ProductModifier[]
+  recipeItems    RecipeIngredient[]
+  orderItems     OrderItem[]
+  stockItems     StockItem[]
+  stockMovements StockMovement[]
+  recipes        Recipe[]
+
+  @@unique([tenantId, sku])
+  @@index([tenantId])
+  @@index([tenantId, barcode])
+  @@index([categoryId])
+  // Full-text search index (defined in migration SQL)
+  @@map("products")
+}
+
+model ProductVariant {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  productId  String   @db.Uuid
+  tenantId   String   @db.Uuid
+  name       String
+  sku        String?
+  barcode    String?
+  price      Decimal  @db.Decimal(18, 4)
+  costPrice  Decimal  @default(0) @db.Decimal(18, 4)
+  attributes Json     @default("{}") // e.g. {"size": "Large", "color": "Red"}
+  imageUrl   String?
+  isActive   Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  barcodes   Barcode[]
+  orderItems OrderItem[]
+  stockItems StockItem[]
+
+  @@unique([tenantId, sku])
+  @@index([productId])
+  @@map("product_variants")
+}
+
+model Barcode {
+  id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId  String   @db.Uuid
+  productId String   @db.Uuid
+  variantId String?  @db.Uuid
+  barcode   String
+  type      String   @default("EAN13") // EAN13, CODE128, QR, etc.
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id])
+
+  @@unique([tenantId, barcode])
+  @@index([tenantId, barcode])
+  @@map("barcodes")
+}
+
+model PriceList {
+  id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId  String    @db.Uuid
+  name      String
+  isDefault Boolean   @default(false)
+  currency  String    @default("BDT")
+  startDate DateTime?
+  endDate   DateTime?
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  prices ProductPrice[]
+
+  @@unique([tenantId, name])
+  @@map("price_lists")
+}
+
+model ProductPrice {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  priceListId String    @db.Uuid
+  productId   String    @db.Uuid
+  variantId   String?   @db.Uuid
+  price       Decimal   @db.Decimal(18, 4)
+  startDate   DateTime?
+  endDate     DateTime?
+
+  priceList PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+
+  @@index([priceListId, productId])
+  @@map("product_prices")
+}
+
+model ModifierGroup {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId   String   @db.Uuid
+  name       String
+  isRequired Boolean  @default(false)
+  minSelect  Int      @default(0)
+  maxSelect  Int      @default(1)
+  isActive   Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  options          ModifierOption[]
+  productModifiers ProductModifier[]
+
+  @@map("modifier_groups")
+}
+
+model ModifierOption {
+  id        String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  groupId   String  @db.Uuid
+  name      String
+  price     Decimal @default(0) @db.Decimal(18, 4)
+  costPrice Decimal @default(0) @db.Decimal(18, 4)
+  isDefault Boolean @default(false)
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+
+  group              ModifierGroup       @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  orderItemModifiers OrderItemModifier[]
+
+  @@map("modifier_options")
+}
+
+model ProductModifier {
+  productId String @db.Uuid
+  groupId   String @db.Uuid
+
+  product Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  group   ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([productId, groupId])
+  @@map("product_modifiers")
+}
+
+// ============================================================
+// 5. RECIPES & PRODUCTION
+// ============================================================
+
+model Ingredient {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId    String   @db.Uuid
+  name        String
+  unit        String   @default("g")
+  costPerUnit Decimal  @default(0) @db.Decimal(18, 4)
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  recipeIngredients RecipeIngredient[]
+
+  @@index([tenantId])
+  @@map("ingredients")
+}
+
+model Recipe {
+  id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId  String   @db.Uuid
+  productId String   @db.Uuid
+  variantId String?  @db.Uuid
+  name      String
+  yield     Decimal  @default(1) @db.Decimal(10, 4)
+  unit      String   @default("serving")
+  notes     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product     Product            @relation(fields: [productId], references: [id])
+  ingredients RecipeIngredient[]
+
+  @@index([tenantId, productId])
+  @@map("recipes")
+}
+
+model RecipeIngredient {
+  id           String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  recipeId     String  @db.Uuid
+  ingredientId String? @db.Uuid
+  productId    String? @db.Uuid // Can reference another product
+  quantity     Decimal @db.Decimal(14, 6)
+  unit         String
+  wastePercent Decimal @default(0) @db.Decimal(5, 2)
+  notes        String?
+
+  recipe     Recipe      @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient Ingredient? @relation(fields: [ingredientId], references: [id])
+  product    Product?    @relation(fields: [productId], references: [id])
+
+  @@index([recipeId])
+  @@map("recipe_ingredients")
+}
+
+// ============================================================
+// 6. INVENTORY & WAREHOUSES
+// ============================================================
+
+model Warehouse {
+  id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId  String   @db.Uuid
+  branchId  String   @db.Uuid
+  name      String
+  type      String   @default("GENERAL")
+  isDefault Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branch     Branch          @relation(fields: [branchId], references: [id])
+  stockItems StockItem[]
+  movements  StockMovement[]
+
+  @@index([tenantId])
+  @@index([branchId])
+  @@map("warehouses")
+}
+
+model StockItem {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId    String    @db.Uuid
+  warehouseId String    @db.Uuid
+  productId   String    @db.Uuid
+  variantId   String?   @db.Uuid
+  quantity    Decimal   @default(0) @db.Decimal(14, 4)
+  reservedQty Decimal   @default(0) @db.Decimal(14, 4)
+  batchNumber String?
+  expiryDate  DateTime?
+  costPrice   Decimal   @default(0) @db.Decimal(18, 4)
+  updatedAt   DateTime  @updatedAt
+
+  warehouse Warehouse       @relation(fields: [warehouseId], references: [id])
+  product   Product         @relation(fields: [productId], references: [id])
+  variant   ProductVariant? @relation(fields: [variantId], references: [id])
+
+  @@unique([tenantId, warehouseId, productId, variantId, batchNumber])
+  @@index([tenantId, productId])
+  @@map("stock_items")
+}
+
+model StockMovement {
+  id             String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId       String            @db.Uuid
+  warehouseId    String            @db.Uuid
+  productId      String            @db.Uuid
+  variantId      String?           @db.Uuid
+  type           StockMovementType
+  quantity       Decimal           @db.Decimal(14, 4)
+  costPrice      Decimal           @default(0) @db.Decimal(18, 4)
+  referenceType  String? // 'Order', 'PurchaseReceipt', 'Adjustment', etc.
+  referenceId    String?           @db.Uuid
+  batchNumber    String?
+  expiryDate     DateTime?
+  notes          String?
+  idempotencyKey String?           @unique // Prevent duplicate movements
+  createdAt      DateTime          @default(now())
+  createdBy      String?           @db.Uuid
+
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id])
+  product   Product   @relation(fields: [productId], references: [id])
+
+  @@index([tenantId])
+  @@index([tenantId, productId])
+  @@index([referenceType, referenceId])
+  @@index([createdAt])
+  @@map("stock_movements")
+}
+
+model StockAlert {
+  id             String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId       String    @db.Uuid
+  productId      String    @db.Uuid
+  variantId      String?   @db.Uuid
+  warehouseId    String    @db.Uuid
+  threshold      Decimal   @db.Decimal(14, 4)
+  currentQty     Decimal   @db.Decimal(14, 4)
+  isActive       Boolean   @default(true)
+  acknowledgedAt DateTime?
+  acknowledgedBy String?   @db.Uuid
+  alertedAt      DateTime  @default(now())
+
+  @@index([tenantId])
+  @@map("stock_alerts")
+}
+
+// ============================================================
+// 7. SUPPLIERS & PURCHASING
+// ============================================================
+
+model Supplier {
+  id             String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId       String    @db.Uuid
+  name           String
+  contactPerson  String?
+  email          String?
+  phone          String?
+  address        String?
+  taxNumber      String?
+  paymentTerms   String? // e.g. "NET30", "COD"
+  creditLimit    Decimal   @default(0) @db.Decimal(18, 2)
+  currentBalance Decimal   @default(0) @db.Decimal(18, 2)
+  isActive       Boolean   @default(true)
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  purchaseOrders PurchaseOrder[]
+
+  @@index([tenantId])
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id             String              @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId       String              @db.Uuid
+  branchId       String              @db.Uuid
+  supplierId     String              @db.Uuid
+  orderNumber    String
+  status         PurchaseOrderStatus @default(DRAFT)
+  orderDate      DateTime            @default(now())
+  expectedDate   DateTime?
+  receivedDate   DateTime?
+  subtotal       Decimal             @default(0) @db.Decimal(18, 2)
+  taxAmount      Decimal             @default(0) @db.Decimal(18, 2)
+  discountAmount Decimal             @default(0) @db.Decimal(18, 2)
+  shippingCost   Decimal             @default(0) @db.Decimal(18, 2)
+  totalAmount    Decimal             @default(0) @db.Decimal(18, 2)
+  paidAmount     Decimal             @default(0) @db.Decimal(18, 2)
+  notes          String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  createdBy      String?             @db.Uuid
+
+  supplier Supplier            @relation(fields: [supplierId], references: [id])
+  items    PurchaseOrderItem[]
+  receipts PurchaseReceipt[]
+
+  @@unique([tenantId, orderNumber])
+  @@index([tenantId])
+  @@index([supplierId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id              String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  purchaseOrderId String    @db.Uuid
+  productId       String    @db.Uuid
+  variantId       String?   @db.Uuid
+  quantity        Decimal   @db.Decimal(14, 4)
+  unitCost        Decimal   @db.Decimal(18, 4)
+  taxRate         Decimal   @default(0) @db.Decimal(6, 4)
+  taxAmount       Decimal   @default(0) @db.Decimal(18, 4)
+  discountAmount  Decimal   @default(0) @db.Decimal(18, 4)
+  totalCost       Decimal   @db.Decimal(18, 4)
+  receivedQty     Decimal   @default(0) @db.Decimal(14, 4)
+  batchNumber     String?
+  expiryDate      DateTime?
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseOrderId])
+  @@map("purchase_order_items")
+}
+
+model PurchaseReceipt {
+  id              String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  purchaseOrderId String   @db.Uuid
+  tenantId        String   @db.Uuid
+  warehouseId     String   @db.Uuid
+  receivedAt      DateTime @default(now())
+  receivedBy      String?  @db.Uuid
+  notes           String?
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  @@index([purchaseOrderId])
+  @@map("purchase_receipts")
+}
+
+// ============================================================
+// 8. CUSTOMERS & CRM
+// ============================================================
+
+model Customer {
+  id            String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId      String    @db.Uuid
+  name          String
+  phone         String?
+  email         String?
+  address       String?
+  dateOfBirth   DateTime?
+  loyaltyPoints Int       @default(0)
+  totalSpent    Decimal   @default(0) @db.Decimal(18, 2)
+  visitCount    Int       @default(0)
+  notes         String?
+  tags          String[]  @default([])
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  tenant       Tenant                @relation(fields: [tenantId], references: [id])
+  orders       Order[]
+  loyaltyTx    LoyaltyTransaction[]
+  groupMembers CustomerGroupMember[]
+
+  @@index([tenantId])
+  @@index([tenantId, phone])
+  @@map("customers")
+}
+
+model CustomerGroup {
+  id                String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId          String   @db.Uuid
+  name              String
+  discountPercent   Decimal  @default(0) @db.Decimal(5, 2)
+  loyaltyMultiplier Decimal  @default(1) @db.Decimal(5, 2)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  members CustomerGroupMember[]
+
+  @@map("customer_groups")
+}
+
+model CustomerGroupMember {
+  customerId String   @db.Uuid
+  groupId    String   @db.Uuid
+  joinedAt   DateTime @default(now())
+
+  customer Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  group    CustomerGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([customerId, groupId])
+  @@map("customer_group_members")
+}
+
+model LoyaltyProgram {
+  id             String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId       String   @db.Uuid
+  name           String
+  pointsPerUnit  Decimal  @default(1) @db.Decimal(10, 4) // Points per BDT spent
+  redemptionRate Decimal  @default(1) @db.Decimal(10, 4) // BDT value per point
+  minRedemption  Int      @default(100)
+  expiryMonths   Int?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  transactions LoyaltyTransaction[]
+
+  @@map("loyalty_programs")
+}
+
+model LoyaltyTransaction {
+  id         String                 @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId   String                 @db.Uuid
+  customerId String                 @db.Uuid
+  programId  String?                @db.Uuid
+  type       LoyaltyTransactionType
+  points     Int
+  orderId    String?                @db.Uuid
+  expiresAt  DateTime?
+  notes      String?
+  createdAt  DateTime               @default(now())
+
+  customer Customer        @relation(fields: [customerId], references: [id])
+  program  LoyaltyProgram? @relation(fields: [programId], references: [id])
+
+  @@index([tenantId, customerId])
+  @@map("loyalty_transactions")
+}
+
+// ============================================================
+// 9. TABLES & DINING (Restaurant Mode)
+// ============================================================
+
+model DiningArea {
+  id        String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId  String  @db.Uuid
+  branchId  String  @db.Uuid
+  name      String
+  capacity  Int     @default(0)
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+  floorPlan Json? // SVG/JSON layout data
+
+  branch Branch  @relation(fields: [branchId], references: [id])
+  tables Table[]
+
+  @@index([branchId])
+  @@map("dining_areas")
+}
+
+model Table {
+  id       String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId String      @db.Uuid
+  branchId String      @db.Uuid
+  areaId   String?     @db.Uuid
+  number   String
+  capacity Int         @default(4)
+  status   TableStatus @default(AVAILABLE)
+  qrCode   String?
+  posX     Float? // Position on floor plan
+  posY     Float?
+  isActive Boolean     @default(true)
+
+  branch Branch      @relation(fields: [branchId], references: [id])
+  area   DiningArea? @relation(fields: [areaId], references: [id])
+  orders Order[]
+
+  @@unique([tenantId, branchId, number])
+  @@index([branchId])
+  @@map("tables")
+}
+
+// ============================================================
+// 10. ORDERS & POS
+// ============================================================
+
+model CashSession {
+  id              String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId        String            @db.Uuid
+  branchId        String            @db.Uuid
+  deviceId        String?           @db.Uuid
+  userId          String            @db.Uuid
+  openingBalance  Decimal           @db.Decimal(18, 2)
+  closingBalance  Decimal?          @db.Decimal(18, 2)
+  expectedBalance Decimal?          @db.Decimal(18, 2)
+  difference      Decimal?          @db.Decimal(18, 2)
+  status          CashSessionStatus @default(OPEN)
+  openedAt        DateTime          @default(now())
+  closedAt        DateTime?
+  notes           String?
+
+  branch   Branch    @relation(fields: [branchId], references: [id])
+  device   Device?   @relation(fields: [deviceId], references: [id])
+  user     User      @relation(fields: [userId], references: [id])
+  orders   Order[]
+  payments Payment[]
+
+  @@index([tenantId, branchId, status])
+  @@map("cash_sessions")
+}
+
+model Order {
+  id                  String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId            String      @db.Uuid
+  branchId            String      @db.Uuid
+  orderNumber         String
+  type                OrderType   @default(TAKEAWAY)
+  status              OrderStatus @default(PENDING)
+  tableId             String?     @db.Uuid
+  customerId          String?     @db.Uuid
+  cashSessionId       String?     @db.Uuid
+  assignedTo          String?     @db.Uuid // Cashier user ID
+  partySize           Int?
+  subtotal            Decimal     @default(0) @db.Decimal(18, 2)
+  discountAmount      Decimal     @default(0) @db.Decimal(18, 2)
+  discountType        String? // 'PERCENT' or 'FIXED'
+  taxAmount           Decimal     @default(0) @db.Decimal(18, 2)
+  serviceChargeAmount Decimal     @default(0) @db.Decimal(18, 2)
+  total               Decimal     @default(0) @db.Decimal(18, 2)
+  paidAmount          Decimal     @default(0) @db.Decimal(18, 2)
+  notes               String?
+  deliveryAddress     String?
+  offlineId           String? // Client-generated ID for offline orders
+  idempotencyKey      String?     @unique
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  servedAt            DateTime?
+  closedAt            DateTime?
+  createdBy           String?     @db.Uuid
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  branch      Branch       @relation(fields: [branchId], references: [id])
+  table       Table?       @relation(fields: [tableId], references: [id])
+  customer    Customer?    @relation(fields: [customerId], references: [id])
+  cashSession CashSession? @relation(fields: [cashSessionId], references: [id])
+  items       OrderItem[]
+  payments    Payment[]
+  refunds     Refund[]
+  receipt     Receipt?
+
+  @@unique([tenantId, orderNumber])
+  @@index([tenantId])
+  @@index([branchId, status])
+  @@index([cashSessionId])
+  @@index([customerId])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id              String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  orderId         String          @db.Uuid
+  productId       String          @db.Uuid
+  variantId       String?         @db.Uuid
+  quantity        Decimal         @db.Decimal(10, 3)
+  unitPrice       Decimal         @db.Decimal(18, 4)
+  discountAmount  Decimal         @default(0) @db.Decimal(18, 4)
+  taxAmount       Decimal         @default(0) @db.Decimal(18, 4)
+  total           Decimal         @db.Decimal(18, 4)
+  notes           String?
+  status          OrderItemStatus @default(PENDING)
+  courseNumber    Int             @default(1)
+  sentToKitchenAt DateTime?
+  preparedAt      DateTime?
+
+  order     Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product             @relation(fields: [productId], references: [id])
+  variant   ProductVariant?     @relation(fields: [variantId], references: [id])
+  modifiers OrderItemModifier[]
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model OrderItemModifier {
+  id          String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  orderItemId String  @db.Uuid
+  groupId     String  @db.Uuid
+  optionId    String  @db.Uuid
+  name        String // Snapshot at time of order
+  price       Decimal @db.Decimal(18, 4)
+
+  orderItem OrderItem      @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  option    ModifierOption @relation(fields: [optionId], references: [id])
+
+  @@index([orderItemId])
+  @@map("order_item_modifiers")
+}
+
+// ============================================================
+// 11. PAYMENTS
+// ============================================================
+
+model Payment {
+  id              String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId        String        @db.Uuid
+  orderId         String        @db.Uuid
+  cashSessionId   String?       @db.Uuid
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  amount          Decimal       @db.Decimal(18, 2)
+  tip             Decimal       @default(0) @db.Decimal(18, 2)
+  change          Decimal       @default(0) @db.Decimal(18, 2)
+  tendered        Decimal       @default(0) @db.Decimal(18, 2) // Cash tendered
+  referenceNo     String? // Gateway transaction ID
+  gatewayResponse Json? // Raw gateway response (never expose to FE)
+  idempotencyKey  String?       @unique
+  processedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  createdBy       String?       @db.Uuid
+
+  order       Order          @relation(fields: [orderId], references: [id])
+  cashSession CashSession?   @relation(fields: [cashSessionId], references: [id])
+  splits      PaymentSplit[]
+  refunds     Refund[]
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@map("payments")
+}
+
+model PaymentSplit {
+  id          String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  paymentId   String        @db.Uuid
+  method      PaymentMethod
+  amount      Decimal       @db.Decimal(18, 2)
+  referenceNo String?
+  status      PaymentStatus @default(PENDING)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@map("payment_splits")
+}
+
+model Refund {
+  id           String       @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId     String       @db.Uuid
+  orderId      String       @db.Uuid
+  paymentId    String?      @db.Uuid
+  amount       Decimal      @db.Decimal(18, 2)
+  reason       String
+  status       RefundStatus @default(PENDING)
+  restockItems Boolean      @default(true)
+  processedBy  String?      @db.Uuid
+  processedAt  DateTime?
+  notes        String?
+  createdAt    DateTime     @default(now())
+
+  order   Order    @relation(fields: [orderId], references: [id])
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@map("refunds")
+}
+
+model Receipt {
+  id            String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId      String      @db.Uuid
+  orderId       String      @unique @db.Uuid
+  receiptNumber String
+  type          ReceiptType @default(THERMAL_80MM)
+  content       Json // Rendered receipt data (not raw HTML)
+  printedAt     DateTime?
+  emailedAt     DateTime?
+  createdAt     DateTime    @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@unique([tenantId, receiptNumber])
+  @@map("receipts")
+}
+
+// ============================================================
+// 12. EMPLOYEES & HR
+// ============================================================
+
+model Employee {
+  id               String         @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId         String         @db.Uuid
+  branchId         String         @db.Uuid
+  userId           String?        @db.Uuid // Linked app user account
+  employeeNumber   String
+  name             String
+  phone            String?
+  email            String?
+  address          String?
+  department       String?
+  position         String?
+  employmentType   EmploymentType @default(FULL_TIME)
+  salary           Decimal        @db.Decimal(18, 2)
+  salaryType       SalaryType     @default(MONTHLY)
+  joinDate         DateTime
+  endDate          DateTime?
+  isActive         Boolean        @default(true)
+  emergencyContact Json?
+  documents        Json           @default("[]")
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  branch         Branch          @relation(fields: [branchId], references: [id])
+  attendanceLogs AttendanceLog[]
+  leaves         Leave[]
+  payrolls       Payroll[]
+
+  @@unique([tenantId, employeeNumber])
+  @@index([tenantId])
+  @@index([branchId])
+  @@map("employees")
+}
+
+model AttendanceLog {
+  id            String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId      String    @db.Uuid
+  employeeId    String    @db.Uuid
+  branchId      String    @db.Uuid
+  clockIn       DateTime
+  clockOut      DateTime?
+  breakDuration Int       @default(0) // Minutes
+  totalHours    Decimal?  @db.Decimal(6, 2)
+  isOvertime    Boolean   @default(false)
+  notes         String?
+  createdAt     DateTime  @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([tenantId, employeeId])
+  @@index([branchId])
+  @@map("attendance_logs")
+}
+
+model Leave {
+  id         String      @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId   String      @db.Uuid
+  employeeId String      @db.Uuid
+  type       String // ANNUAL, SICK, UNPAID, etc.
+  startDate  DateTime
+  endDate    DateTime
+  days       Decimal     @db.Decimal(5, 1)
+  status     LeaveStatus @default(PENDING)
+  reason     String?
+  approvedBy String?     @db.Uuid
+  approvedAt DateTime?
+  createdAt  DateTime    @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([tenantId, employeeId])
+  @@map("leaves")
+}
+
+model Payroll {
+  id          String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId    String        @db.Uuid
+  employeeId  String        @db.Uuid
+  branchId    String        @db.Uuid
+  period      String // e.g. "2026-11"
+  baseSalary  Decimal       @db.Decimal(18, 2)
+  overtimePay Decimal       @default(0) @db.Decimal(18, 2)
+  bonus       Decimal       @default(0) @db.Decimal(18, 2)
+  deductions  Decimal       @default(0) @db.Decimal(18, 2)
+  tax         Decimal       @default(0) @db.Decimal(18, 2)
+  netPay      Decimal       @db.Decimal(18, 2)
+  status      PayrollStatus @default(DRAFT)
+  paidAt      DateTime?
+  notes       String?
+  createdAt   DateTime      @default(now())
+  processedBy String?       @db.Uuid
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@unique([tenantId, employeeId, period])
+  @@index([tenantId])
+  @@map("payrolls")
+}
+
+// ============================================================
+// 13. EXPENSES
+// ============================================================
+
+model ExpenseCategory {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId    String   @db.Uuid
+  name        String
+  description String?
+  accountId   String?  @db.Uuid // Linked Chart of Account
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  expenses Expense[]
+
+  @@unique([tenantId, name])
+  @@map("expense_categories")
+}
+
+model Expense {
+  id            String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId      String        @db.Uuid
+  branchId      String?       @db.Uuid
+  categoryId    String?       @db.Uuid
+  amount        Decimal       @db.Decimal(18, 2)
+  taxAmount     Decimal       @default(0) @db.Decimal(18, 2)
+  description   String
+  date          DateTime
+  paymentMethod PaymentMethod @default(CASH)
+  referenceNo   String?
+  attachments   String[]      @default([])
+  status        ExpenseStatus @default(DRAFT)
+  approvedBy    String?       @db.Uuid
+  approvedAt    DateTime?
+  paidAt        DateTime?
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  createdBy     String?       @db.Uuid
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id])
+  category ExpenseCategory? @relation(fields: [categoryId], references: [id])
+
+  @@index([tenantId])
+  @@index([branchId])
+  @@index([date])
+  @@map("expenses")
+}
+
+// ============================================================
+// 14. DOUBLE-ENTRY ACCOUNTING ENGINE
+// ============================================================
+
+model Account {
+  id            String        @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId      String        @db.Uuid
+  code          String // e.g. "1001", "4001"
+  name          String
+  type          AccountType
+  parentId      String?       @db.Uuid
+  normalBalance NormalBalance
+  isSystem      Boolean       @default(false) // System accounts cannot be deleted
+  isActive      Boolean       @default(true)
+  description   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id])
+  parent       Account?      @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children     Account[]     @relation("AccountHierarchy")
+  journalLines JournalLine[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("accounts")
+}
+
+model AccountingPeriod {
+  id        String                 @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId  String                 @db.Uuid
+  name      String // e.g. "November 2026"
+  startDate DateTime
+  endDate   DateTime
+  status    AccountingPeriodStatus @default(OPEN)
+  closedAt  DateTime?
+  closedBy  String?                @db.Uuid
+  createdAt DateTime               @default(now())
+
+  journalEntries JournalEntry[]
+
+  @@index([tenantId])
+  @@map("accounting_periods")
+}
+
+model JournalEntry {
+  id            String             @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId      String             @db.Uuid
+  branchId      String?            @db.Uuid
+  periodId      String?            @db.Uuid
+  entryNumber   String
+  type          JournalEntryType
+  referenceType String? // 'Order', 'Expense', 'PurchaseOrder', etc.
+  referenceId   String?            @db.Uuid
+  description   String
+  status        JournalEntryStatus @default(DRAFT)
+  postedAt      DateTime?
+  postedBy      String?            @db.Uuid
+  reversedBy    String?            @db.Uuid // ID of reversal entry
+  reversedAt    DateTime?
+  createdAt     DateTime           @default(now())
+  createdBy     String?            @db.Uuid
+
+  tenant Tenant            @relation(fields: [tenantId], references: [id])
+  period AccountingPeriod? @relation(fields: [periodId], references: [id])
+  lines  JournalLine[]
+
+  @@unique([tenantId, entryNumber])
+  @@index([tenantId])
+  @@index([referenceType, referenceId])
+  @@index([status])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id             String  @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  journalEntryId String  @db.Uuid
+  tenantId       String  @db.Uuid
+  accountId      String  @db.Uuid
+  description    String?
+  debitAmount    Decimal @default(0) @db.Decimal(18, 4)
+  creditAmount   Decimal @default(0) @db.Decimal(18, 4)
+  // Constraint: exactly one of debitAmount or creditAmount must be non-zero
+
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account      Account      @relation(fields: [accountId], references: [id])
+
+  @@index([journalEntryId])
+  @@index([accountId])
+  @@map("journal_lines")
+}
+
+// ============================================================
+// 15. OFFLINE & SYNC
+// ============================================================
+
+model OfflineSyncEvent {
+  id             String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId       String          @db.Uuid
+  deviceId       String          @db.Uuid
+  eventType      SyncEventType
+  payload        Json
+  status         SyncEventStatus @default(PENDING)
+  idempotencyKey String          @unique
+  attempts       Int             @default(0)
+  lastAttemptAt  DateTime?
+  syncedAt       DateTime?
+  error          String?
+  createdAt      DateTime        @default(now())
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id])
+  device   Device        @relation(fields: [deviceId], references: [id])
+  conflict SyncConflict?
+
+  @@index([tenantId, status])
+  @@index([deviceId])
+  @@map("offline_sync_events")
+}
+
+model SyncConflict {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId     String    @db.Uuid
+  eventId      String    @unique @db.Uuid
+  conflictType String
+  localValue   Json
+  serverValue  Json
+  resolution   String? // 'SERVER_WINS', 'LOCAL_WINS', 'MANUAL', 'MERGED'
+  mergedValue  Json?
+  resolvedAt   DateTime?
+  resolvedBy   String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+
+  event OfflineSyncEvent @relation(fields: [eventId], references: [id])
+
+  @@map("sync_conflicts")
+}
+
+// ============================================================
+// 16. NOTIFICATIONS & AI
+// ============================================================
+
+model Notification {
+  id        String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId  String           @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  title     String
+  body      String
+  data      Json             @default("{}")
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, userId, readAt])
+  @@map("notifications")
+}
+
+model AIInsight {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenantId    String    @db.Uuid
+  branchId    String?   @db.Uuid
+  type        String // 'SALES_FORECAST', 'INVENTORY_ALERT', 'PURCHASE_REC', etc.
+  title       String
+  summary     String
+  data        Json // Supporting data for the insight
+  dataPeriod  String? // "2026-11-01 to 2026-11-24"
+  confidence  Decimal?  @db.Decimal(4, 2) // 0.00 to 1.00
+  model       String? // AI model used: "gemini-1.5-pro"
+  expiresAt   DateTime?
+  generatedAt DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([generatedAt])
+  @@map("ai_insights")
+}
