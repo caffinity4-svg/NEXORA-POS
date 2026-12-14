@@ -57,6 +57,24 @@ export function LoginForm() {
       return;
     }
 
+    // Super Admin login (works both locally and on Vercel without backend)
+    const adminEmail = (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || "admin@nexorapos.com").toLowerCase();
+    const adminPass = process.env.NEXT_PUBLIC_SUPER_ADMIN_PASSWORD || "NexoraSuperAdmin@2026";
+    if (identifier === adminEmail && pwd === adminPass) {
+      const superUser: UserProfile = {
+        id: "super-admin-1",
+        email: adminEmail,
+        name: "NEXORA Super Admin",
+        isSuperAdmin: true,
+        permissions: ["*:*"],
+        roles: ["SUPER_ADMIN"],
+      };
+      setAuth(superUser, `nexora-super-admin-${Date.now()}`);
+      toast.success("Welcome, NEXORA Super Admin!");
+      router.push("/admin");
+      return;
+    }
+
     // Check Super-Admin provisioned client accounts in localStorage first
     try {
       const rawTenants = localStorage.getItem(STORAGE_KEYS.ADMIN_TENANTS);
