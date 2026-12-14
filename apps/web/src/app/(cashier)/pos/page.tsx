@@ -44,6 +44,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { getNextOfflineTransactionId } from "@/lib/offline-db";
 import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection, appendOrderToStore, getBusinessProfile, type StoredOrder } from "@/lib/local-store";
 import { kickCashDrawer } from "@/lib/cash-drawer";
+import { deductRecipeInventoryOnSale } from "@/lib/recipe-deduction";
 import { ReceiptModal, type ReceiptPayload } from "@/components/pos/receipt-modal";
 import {
   KotPrintModal,
@@ -919,6 +920,16 @@ export default function PosTerminalPage() {
         method: `${paymentMethod}${currentTrx ? ` [TrxID: ${currentTrx}]` : ""}`,
         issuedAt: now.toISOString(),
       });
+
+      // Auto-deduct recipe ingredients (g / ml / pcs) from Inventory & record usage costing
+      deductRecipeInventoryOnSale(
+        orderNo,
+        targetItems.map((it) => ({
+          productId: it.productId,
+          name: it.name,
+          quantity: Number(it.quantity) || 1,
+        }))
+      );
 
       // If we were paying an open bill, remove it from openBills!
       if (payingBill) {

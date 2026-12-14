@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { STORAGE_KEYS, loadCollection, saveCollection } from "@/lib/local-store";
+import { type ProductRecipeIngredient } from "@/lib/recipe-deduction";
 import { formatMoney, cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -54,6 +55,7 @@ interface ProductItem {
   imageUrl?: string;
   isActive: boolean;
   category?: { id: string; name: string; color?: string; station?: "HOT_KITCHEN" | "BARISTA" | "BAKERY" };
+  recipe?: ProductRecipeIngredient[];
 }
 
 const DEMO_CATEGORIES: CategoryItem[] = [
@@ -191,7 +193,10 @@ export default function ProductsPage() {
     unit: "pcs",
     stock: "30",
     imageUrl: "",
+    recipe: [] as ProductRecipeIngredient[],
   });
+
+  const [inventoryRawItems, setInventoryRawItems] = useState<Array<{ id: string; product: { name: string; unit: string } }>>([]);
 
   // Load from and persist to localStorage
   useEffect(() => {
@@ -200,6 +205,7 @@ export default function ProductsPage() {
     if (savedCats.length > 0) {
       setCategoriesList(savedCats);
     }
+    setInventoryRawItems(loadCollection<any>(STORAGE_KEYS.INVENTORY, []));
   }, []);
 
   const saveProducts = (updated: ProductItem[]) => {
@@ -282,6 +288,7 @@ export default function ProductsPage() {
       unit: prod.unit || "pcs",
       stock: String(prod.stock ?? 30),
       imageUrl: prod.imageUrl || "",
+      recipe: prod.recipe ? [...prod.recipe] : [],
     });
     setIsAddProductOpen(true);
   };
@@ -311,6 +318,7 @@ export default function ProductsPage() {
               stock: Number(prodForm.stock) || p.stock,
               imageUrl: prodForm.imageUrl.trim() || p.imageUrl,
               category: cat ? { id: cat.id, name: cat.name, color: cat.color, station: cat.station } : p.category,
+              recipe: prodForm.recipe.filter((r) => r.ingredientName.trim() && r.qty > 0),
             }
           : p
       );
@@ -335,6 +343,7 @@ export default function ProductsPage() {
       imageUrl: prodForm.imageUrl.trim() || undefined,
       isActive: true,
       category: cat ? { id: cat.id, name: cat.name, color: cat.color, station: cat.station } : undefined,
+      recipe: prodForm.recipe.filter((r) => r.ingredientName.trim() && r.qty > 0),
     };
 
     saveProducts([newProd, ...productsList]);
@@ -351,6 +360,7 @@ export default function ProductsPage() {
       unit: "pcs",
       stock: "30",
       imageUrl: "",
+      recipe: [],
     });
     toast.success(isBn ? "নতুন পণ্য সফলভাবে ক্যাটালগে যুক্ত হয়েছে" : "Product created successfully");
   };
@@ -744,6 +754,144 @@ export default function ProductsPage() {
                     className="w-full px-3.5 py-2.5 rounded-xl border border-navy-700 bg-navy-950 text-white font-mono text-sm focus:outline-none focus:border-gold-500"
                   />
                 </div>
+              </div>
+
+              {/* Recipe / Ingredients (Auto-deducted from Inventory on POS sale) */}
+              <div className="p-3.5 rounded-xl bg-navy-950/70 border border-navy-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-gold-400">
+                      {isBn ? "রেসিপি / ব্যবহৃত উপকরণ (POS সেলে অটো স্টক কাটবে)" : "Recipe / Ingredients Used per 1 Sale (BOM)"}
+                    </p>
+                    <p className="text-[10px] text-slate-400">
+                      {isBn ? "POS-এ শুধু নাম ও দাম দেখাবে, কিন্তু সেল হলে স্টক থেকে এই পরিমাণ কাটবে" : "Hidden on POS screen — auto-deducts from Inventory when sold"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProdForm((f) => ({
+                        ...f,
+                        recipe: [
+                          ...f.recipe,
+                          { stockItemId: "", ingredientName: "", qty: 0, unit: "g" },
+                        ],
+                      }))
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-gold-500/15 hover:bg-gold-500 text-gold-400 hover:text-navy-950 text-[11px] font-bold border border-gold-500/30 transition-all"
+                  >
+                    + {isBn ? "উপকরণ যোগ" : "Add Ingredient"}
+                  </button>
+                </div>
+
+                {prodForm.recipe.length === 0 ? (
+                  <p className="text-[11px] text-slate-500 italic">
+                    {isBn ? "কোনো উপকরণ যুক্ত করা হয়নি (ঐচ্ছিক)" : "No ingredients added yet (optional)"}
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {prodForm.recipe.map((ing, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                        <div className="col-span-6">
+                          {inventoryRawItems.length > 0 ? (
+                            <select
+                              value={ing.stockItemId || ""}
+                              onChange={(e) => {
+                                const sel = inventoryRawItems.find((s) => s.id === e.target.value);
+                                setProdForm((f) => ({
+                                  ...f,
+                                  recipe: f.recipe.map((item, i) =>
+                                    i === idx
+                                      ? {
+                                          ...item,
+                                          stockItemId: sel?.id || "",
+                                          ingredientName: sel?.product?.name || item.ingredientName,
+                                        }
+                                      : item
+                                  ),
+                                }));
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-navy-700 bg-navy-900 text-white text-xs"
+                            >
+                              <option value="">{isBn ? "-- স্টক উপকরণ বাছুন --" : "-- Select Stock Item --"}</option>
+                              {inventoryRawItems.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.product.name} ({s.product.unit})
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              placeholder={isBn ? "উপকরণের নাম" : "Ingredient name"}
+                              value={ing.ingredientName}
+                              onChange={(e) =>
+                                setProdForm((f) => ({
+                                  ...f,
+                                  recipe: f.recipe.map((item, i) =>
+                                    i === idx ? { ...item, ingredientName: e.target.value } : item
+                                  ),
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-navy-700 bg-navy-900 text-white text-xs"
+                            />
+                          )}
+                        </div>
+                        <div className="col-span-3">
+                          <input
+                            type="number"
+                            step="any"
+                            placeholder="Qty"
+                            value={ing.qty || ""}
+                            onChange={(e) =>
+                              setProdForm((f) => ({
+                                ...f,
+                                recipe: f.recipe.map((item, i) =>
+                                  i === idx ? { ...item, qty: parseFloat(e.target.value) || 0 } : item
+                                ),
+                              }))
+                            }
+                            className="w-full px-2 py-1.5 rounded-lg border border-navy-700 bg-navy-900 text-white font-mono text-xs"
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <select
+                            value={ing.unit}
+                            onChange={(e) =>
+                              setProdForm((f) => ({
+                                ...f,
+                                recipe: f.recipe.map((item, i) =>
+                                  i === idx ? { ...item, unit: e.target.value as any } : item
+                                ),
+                              }))
+                            }
+                            className="w-full px-1.5 py-1.5 rounded-lg border border-navy-700 bg-navy-900 text-white text-xs"
+                          >
+                            <option value="g">g</option>
+                            <option value="ml">ml</option>
+                            <option value="pcs">pcs</option>
+                            <option value="kg">kg</option>
+                            <option value="L">L</option>
+                          </select>
+                        </div>
+                        <div className="col-span-1 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProdForm((f) => ({
+                                ...f,
+                                recipe: f.recipe.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="p-1 text-red-400 hover:text-red-300"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-navy-800">

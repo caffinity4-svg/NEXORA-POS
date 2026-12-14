@@ -29,9 +29,11 @@ import {
   Trash2,
   Check,
   Edit2,
+  Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection } from "@/lib/local-store";
+import { downloadCsvFile } from "@/lib/recipe-deduction";
 import { formatMoney, generateIdempotencyKey, cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -750,6 +752,60 @@ export default function InventoryPage() {
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              let inCost = 0;
+              let outCost = 0;
+              for (const m of movements) {
+                const c = parseFloat(m.purchaseCost || "0") || 0;
+                if (m.type === "ADJUSTMENT_OUT" || m.type === "WASTE" || m.quantity.startsWith("-")) {
+                  outCost += c;
+                } else {
+                  inCost += c;
+                }
+              }
+              const rows: Array<Array<string | number>> = [
+                ["NEXORA POS - INVENTORY & COSTING SHEET", new Date().toLocaleDateString()],
+                [],
+                ["SUMMARY TOTALS"],
+                ["Total Stock In / Bazar Cost (BDT)", inCost.toFixed(2)],
+                ["Total Stock Out / Usage Cost (BDT)", outCost.toFixed(2)],
+                ["Current Stock Valuation (BDT)", totalStockValuation.toFixed(2)],
+                [],
+                ["CURRENT STOCK BALANCES"],
+                ["Item Name", "Warehouse", "SKU", "Quantity", "Unit", "Unit Cost (BDT)", "Total Value (BDT)"],
+                ...stock.map((s) => [
+                  s.product.name,
+                  s.warehouse.name,
+                  s.product.sku || "",
+                  s.quantity,
+                  s.product.unit,
+                  s.costPrice,
+                  ((parseFloat(s.quantity) || 0) * (parseFloat(s.costPrice) || 0)).toFixed(2),
+                ]),
+                [],
+                ["STOCK IN / OUT & EXPENSE MOVEMENTS"],
+                ["Date", "Item Name", "Type", "Quantity", "Cost (BDT)", "Warehouse", "Notes"],
+                ...movements.map((m) => [
+                  m.createdAt,
+                  m.product.name,
+                  m.type,
+                  m.quantity,
+                  m.purchaseCost || "0.00",
+                  m.warehouse.name,
+                  m.notes || "",
+                ]),
+              ];
+              downloadCsvFile(`nexora-inventory-sheet-${new Date().toISOString().split("T")[0]}.csv`, rows);
+              toast.success(isBn ? "ইনভেন্টরি শিট ডাউনলোড হয়েছে!" : "Inventory sheet downloaded!");
+            }}
+            className="px-3.5 py-2.5 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 text-blue-300 font-extrabold text-xs flex items-center gap-1.5 transition-all"
+          >
+            <Download className="w-4 h-4" />
+            <span>{isBn ? "শিট ডাউনলোড" : "Download Sheet"}</span>
+          </button>
 
           <button
             type="button"

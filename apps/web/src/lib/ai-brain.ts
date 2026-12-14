@@ -47,6 +47,10 @@ export interface LiveAppSnapshot {
   drawerEnabled: boolean;
   drawerKickCount: number;
   tenantsCount: number;
+  todayUsageCost: number;
+  todayUsedIngredients: Array<{ name: string; quantity: string; cost: number }>;
+  todayExpensesTotal: number;
+  dailyNetProfit: number;
 }
 
 function readJsonArray<T>(key: string): T[] {
@@ -137,6 +141,36 @@ export function getLiveAppSnapshot(): LiveAppSnapshot {
   const drawerCfg = getCashDrawerConfig();
   const drawerLogs = getDrawerKickLogs();
 
+  const movements = readJsonArray<{
+    type: string;
+    quantity: string;
+    purchaseCost?: string;
+    createdAtIso?: string;
+    product?: { name: string };
+  }>(STORAGE_KEYS.INVENTORY_MOVEMENTS);
+  const expenses = readJsonArray<{ amount: string; status?: string }>(STORAGE_KEYS.EXPENSES);
+
+  let todayUsageCost = 0;
+  const usageAgg = new Map<string, { name: string; quantity: string; cost: number }>();
+  for (const m of movements) {
+    if (m.type === "ADJUSTMENT_OUT" || m.type === "WASTE" || String(m.quantity || "").startsWith("-")) {
+      const c = parseFloat(m.purchaseCost || "0") || 0;
+      todayUsageCost += c;
+      const nm = m.product?.name || "Ingredient";
+      const prev = usageAgg.get(nm);
+      usageAgg.set(nm, {
+        name: nm,
+        quantity: prev ? `${prev.quantity}, ${m.quantity}` : m.quantity,
+        cost: (prev?.cost || 0) + c,
+      });
+    }
+  }
+  const todayUsedIngredients = Array.from(usageAgg.values()).slice(0, 8);
+  const todayExpensesTotal = expenses
+    .filter((e) => e.status !== "REJECTED")
+    .reduce((sum, e) => sum + (parseFloat(e.amount || "0") || 0), 0);
+  const dailyNetProfit = totalSales - todayUsageCost - todayExpensesTotal;
+
   return {
     businessName: profile?.name || "NEXORA POS",
     isResetMode,
@@ -160,6 +194,10 @@ export function getLiveAppSnapshot(): LiveAppSnapshot {
     drawerEnabled: drawerCfg.enabled,
     drawerKickCount: drawerLogs.length,
     tenantsCount: tenants.length,
+    todayUsageCost,
+    todayUsedIngredients,
+    todayExpensesTotal,
+    dailyNetProfit,
   };
 }
 
@@ -315,7 +353,43 @@ export function askNexoraAi(rawQuery: string, isBn: boolean): AiBrainReply | nul
     };
   }
 
-  // 7. LIVE SALES & WHAT IS SELLING ("কোথায় কী সেল হচ্ছে")
+  // 7. DAILY PROFIT / LOSS & INGREDIENT USAGE COSTING
+  if (
+    q.includes("profit") ||
+    q.includes("loss") ||
+    q.includes("লাভ") ||
+    q.includes("লস") ||
+    q.includes("ক্ষতি") ||
+    q.includes("মুনাফা") ||
+    q.includes("ইউজ") ||
+    q.includes("ব্যবহার") ||
+    q.includes("used") ||
+    q.includes("usage") ||
+    q.includes("খরচ")
+  ) {
+    const usedLines = snap.todayUsedIngredients
+      .map((u) => `• **${u.name}** (${u.quantity}) — ৳${u.cost.toFixed(2)}`)
+      .join("\n");
+    const isProfit = snap.dailyNetProfit >= 0;
+
+    return {
+      text: `📊 **Live Profit, Loss & Ingredient Usage Summary (${snap.businessName})**\n\n• **Total Sales**: ${formatMoney(snap.totalSales.toFixed(2))} (${snap.totalOrders} orders)\n• **Ingredients / Stock Used Cost**: ${formatMoney(snap.todayUsageCost.toFixed(2))}\n• **Operating Expenses**: ${formatMoney(snap.todayExpensesTotal.toFixed(2))}\n• **Net ${isProfit ? "Profit" : "Loss"}**: ${formatMoney(snap.dailyNetProfit.toFixed(2))} ${isProfit ? "🟢" : "🔴"}\n\n📦 **Ingredients Used**:\n${usedLines || "No ingredient usage recorded yet. Add recipes in Products & sell in POS!"}`,
+      textBn: `📊 **দৈনিক লাভ-ক্ষতি ও ব্যবহৃত উপকরণের হিসাব (${snap.businessName})**\n\n• **মোট সেলস**: ${formatMoney(snap.totalSales.toFixed(2))} (${snap.totalOrders}টি অর্ডার)\n• **ব্যবহৃত উপকরণ / স্টক কস্টিং**: ${formatMoney(snap.todayUsageCost.toFixed(2))}\n• **অপারেটিং খরচ**: ${formatMoney(snap.todayExpensesTotal.toFixed(2))}\n• **নিট ${isProfit ? "লাভ (Profit)" : "ক্ষতি (Loss)"}**: ${formatMoney(snap.dailyNetProfit.toFixed(2))} ${isProfit ? "🟢" : "🔴"}\n\n📦 **কী কী উপকরণ ব্যবহার হয়েছে**:\n${usedLines || "এখনো কোনো উপকরণ ব্যবহার রেকর্ড হয়নি। Products-এ রেসিপি দিয়ে POS থেকে সেল করলে অটো হিসাব হবে!"}`,
+      confidence: "100%",
+      source: "Live POS + Inventory Recipe Costing",
+      dataCards: [
+        { label: isBn ? "মোট সেলস" : "Sales", value: formatMoney(snap.totalSales.toFixed(0)), color: "gold" },
+        { label: isBn ? "ব্যবহৃত কস্টিং" : "Usage Cost", value: formatMoney(snap.todayUsageCost.toFixed(0)), color: "amber" },
+        { label: isBn ? (isProfit ? "নিট লাভ" : "নিট ক্ষতি") : (isProfit ? "Net Profit" : "Net Loss"), value: formatMoney(snap.dailyNetProfit.toFixed(0)), color: isProfit ? "emerald" : "red" },
+      ],
+      links: [
+        { label: "View Reports", labelBn: "রিপোর্ট দেখুন", href: "/reports" },
+        { label: "Inventory Sheet", labelBn: "ইনভেন্টরি দেখুন", href: "/inventory" },
+      ],
+    };
+  }
+
+  // 8. LIVE SALES & WHAT IS SELLING ("কোথায় কী সেল হচ্ছে")
   if (
     q.includes("সেল") ||
     q.includes("বিক্রি") ||

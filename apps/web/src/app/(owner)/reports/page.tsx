@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { STORAGE_KEYS, isAppFactoryReset, loadCollection, type StoredOrder } from "@/lib/local-store";
+import { downloadCsvFile } from "@/lib/recipe-deduction";
+import toast from "react-hot-toast";
 import { formatMoney, cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -81,6 +83,7 @@ export default function ReportsPage() {
   const [isLiveMode, setIsLiveMode] = useState(false);
   const [storedOrders, setStoredOrders] = useState<StoredOrder[]>([]);
   const [storedExpenses, setStoredExpenses] = useState<Array<{ amount: string; status: string }>>([]);
+  const [actualUsageCogs, setActualUsageCogs] = useState<number>(0);
 
   useEffect(() => {
     try {
@@ -90,6 +93,11 @@ export default function ReportsPage() {
         setIsLiveMode(true);
         setStoredOrders(loadCollection<StoredOrder>(STORAGE_KEYS.ORDERS, []));
         setStoredExpenses(loadCollection<any>(STORAGE_KEYS.EXPENSES, []));
+        const movs = loadCollection<any>(STORAGE_KEYS.INVENTORY_MOVEMENTS, []);
+        const usageSum = movs
+          .filter((m) => m.type === "ADJUSTMENT_OUT" || m.type === "WASTE" || String(m.quantity || "").startsWith("-"))
+          .reduce((s, m) => s + (parseFloat(m.purchaseCost || "0") || 0), 0);
+        setActualUsageCogs(usageSum);
       }
     } catch {}
   }, []);
@@ -97,7 +105,7 @@ export default function ReportsPage() {
   const livePnl = useMemo<PnlResponse>(() => {
     const valid = storedOrders.filter((o) => o.status !== "VOIDED");
     const rev = valid.reduce((s, o) => s + (parseFloat(o.total) || 0), 0);
-    const cogs = rev * 0.35;
+    const cogs = actualUsageCogs > 0 ? actualUsageCogs : rev * 0.35;
     const gross = rev - cogs;
     const opex = storedExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
     const opProfit = gross - opex;
@@ -109,7 +117,7 @@ export default function ReportsPage() {
       operatingProfit: opProfit.toFixed(2),
       netProfit: opProfit.toFixed(2),
     };
-  }, [storedOrders, storedExpenses]);
+  }, [storedOrders, storedExpenses, actualUsageCogs]);
 
   const liveTb = useMemo<TrialBalanceResponse>(() => {
     const valid = storedOrders.filter((o) => o.status !== "VOIDED");
@@ -172,7 +180,46 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              const valid = storedOrders.filter((o) => o.status !== "VOIDED");
+              const monthLabel = new Date().toISOString().slice(0, 7);
+              const rows: Array<Array<string | number>> = [
+                ["NEXORA POS - MONTHLY SALES & P&L REPORT", monthLabel],
+                [],
+                ["PROFIT & LOSS SUMMARY"],
+                ["Total Revenue (BDT)", pnl.revenue],
+                ["COGS / Ingredient Usage Cost (BDT)", pnl.cogs],
+                ["Gross Profit (BDT)", pnl.grossProfit],
+                ["Operating Expenses (BDT)", pnl.operatingExpenses],
+                ["Net Profit / Loss (BDT)", pnl.netProfit],
+                [],
+                ["DETAILED ORDERS LIST"],
+                ["Order Number", "Date/Time", "Type", "Table", "Items", "Subtotal", "Discount", "VAT", "Total (BDT)", "Payment Method"],
+                ...valid.map((o) => [
+                  o.orderNumber,
+                  o.createdAt,
+                  o.type,
+                  o.tableNumber || "-",
+                  o.items.map((i) => `${i.quantity}x ${i.product.name}`).join("; "),
+                  o.subtotal,
+                  o.discountAmount,
+                  o.taxAmount,
+                  o.total,
+                  o.payments?.map((p) => p.method).join("+") || "CASH",
+                ]),
+              ];
+              downloadCsvFile(`nexora-monthly-sales-${monthLabel}.csv`, rows);
+              toast.success(isBn ? "মান্থলি সেলস রিপোর্ট ডাউনলোড হয়েছে!" : "Monthly Sales Report downloaded!");
+            }}
+            className="px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-extrabold flex items-center gap-2 transition-all shadow"
+          >
+            <Download className="w-4 h-4" />
+            <span>{isBn ? "মান্থলি সেলস ডাউনলোড (CSV)" : "Download Monthly Sales (CSV)"}</span>
+          </button>
+
           <button
             onClick={() => window.print()}
             className="px-4 py-2.5 rounded-xl bg-navy-800 hover:bg-navy-700 text-slate-200 border border-navy-700 text-xs font-bold flex items-center gap-2 transition-all"

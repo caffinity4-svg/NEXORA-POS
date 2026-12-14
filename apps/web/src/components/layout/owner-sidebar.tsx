@@ -72,9 +72,16 @@ export function OwnerSidebar() {
     if (user?.isSuperAdmin || !enabledModules) return true;
     if (item.href === "/pos" && enabledModules.pos === false) return false;
     if ((item.href === "/kds" || item.href === "/bds") && enabledModules.kds === false) return false;
+    if (item.href === "/tables" && enabledModules.tables === false) return false;
+    if (item.href === "/orders" && enabledModules.orders === false) return false;
+    if (item.href === "/products" && enabledModules.products === false) return false;
     if (item.href === "/inventory" && enabledModules.inventory === false) return false;
-    if ((item.href === "/accounting" || item.href === "/reports") && enabledModules.accounting === false) return false;
+    if (item.href === "/customers" && enabledModules.customers === false) return false;
+    if (item.href === "/employees" && enabledModules.employees === false) return false;
+    if (item.href === "/accounting" && enabledModules.accounting === false) return false;
+    if (item.href === "/reports" && enabledModules.reports === false) return false;
     if (item.href === "/ai" && enabledModules.aiAdvisor === false) return false;
+    if (item.href.startsWith("/settings") && enabledModules.settings === false) return false;
     return true;
   });
 

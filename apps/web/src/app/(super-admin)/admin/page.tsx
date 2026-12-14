@@ -100,6 +100,13 @@ interface PlatformTenant {
     inventory: boolean;
     accounting: boolean;
     aiAdvisor: boolean;
+    tables?: boolean;
+    orders?: boolean;
+    products?: boolean;
+    customers?: boolean;
+    employees?: boolean;
+    reports?: boolean;
+    settings?: boolean;
   };
 }
 
@@ -2252,32 +2259,42 @@ export default function SuperAdminPage() {
                     {(
                       [
                         ["pos", "POS"],
-                        ["kds", "Kitchen (KDS)"],
+                        ["kds", "KDS / BDS"],
+                        ["tables", "Tables"],
+                        ["orders", "Orders"],
+                        ["products", "Products"],
                         ["inventory", "Inventory"],
+                        ["customers", "Customers"],
+                        ["employees", "Employees"],
                         ["accounting", "Accounting"],
+                        ["reports", "Reports"],
                         ["aiAdvisor", "AI Advisor"],
+                        ["settings", "Settings"],
                       ] as const
-                    ).map(([key, label]) => (
+                    ).map(([key, label]) => {
+                      const isOn = (tenantForm.modules as Record<string, boolean | undefined>)[key] !== false;
+                      return (
                       <button
                         key={key}
                         type="button"
                         onClick={() =>
                           setTenantForm((f) => ({
                             ...f,
-                            modules: { ...f.modules, [key]: !f.modules[key] },
+                            modules: { ...f.modules, [key]: !isOn },
                           }))
                         }
                         className={cn(
                           "px-3 py-1.5 rounded-lg text-xs font-bold border transition-all",
-                          tenantForm.modules[key]
+                          isOn
                             ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
                             : "bg-gray-100 dark:bg-navy-900 border-gray-200 dark:border-navy-700 text-gray-400"
                         )}
                       >
-                        {tenantForm.modules[key] ? "✓ " : ""}
+                        {isOn ? "✓ " : ""}
                         {label}
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
