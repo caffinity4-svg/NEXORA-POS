@@ -13,6 +13,7 @@ import {
   saveBusinessProfile,
   getSubscriptionState,
   saveSubscriptionState,
+  getSuperAdmins,
 } from "@/lib/local-store";
 
 interface LoginResponse {
@@ -57,14 +58,16 @@ export function LoginForm() {
       return;
     }
 
-    // Super Admin login (works both locally and on Vercel without backend)
-    const adminEmail = (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || "admin@nexorapos.com").toLowerCase();
-    const adminPass = process.env.NEXT_PUBLIC_SUPER_ADMIN_PASSWORD || "NexoraSuperAdmin@2026";
-    if (identifier === adminEmail && pwd === adminPass) {
+    // Super Admin login (supports all Super Admin Gmails/passwords managed in /admin)
+    const superAdmins = getSuperAdmins();
+    const matchedAdmin = superAdmins.find(
+      (sa) => sa.email.trim().toLowerCase() === identifier && sa.password === pwd
+    );
+    if (matchedAdmin) {
       const superUser: UserProfile = {
-        id: "super-admin-1",
-        email: adminEmail,
-        name: "NEXORA Super Admin",
+        id: matchedAdmin.id,
+        email: matchedAdmin.email,
+        name: matchedAdmin.name || "NEXORA Super Admin",
         isSuperAdmin: true,
         permissions: ["*:*"],
         roles: ["SUPER_ADMIN"],
@@ -73,7 +76,7 @@ export function LoginForm() {
       try {
         localStorage.removeItem("nexora_enabled_modules");
       } catch {}
-      toast.success("Welcome, NEXORA Super Admin!");
+      toast.success(`Welcome, ${matchedAdmin.name}!`);
       router.push("/admin");
       return;
     }

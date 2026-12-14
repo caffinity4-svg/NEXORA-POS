@@ -37,7 +37,18 @@ import {
   RefreshCw,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { STORAGE_KEYS, isAppFactoryReset, performFullFactoryReset, getSubscriptionState, saveSubscriptionState, saveCollection, saveBusinessProfile } from "@/lib/local-store";
+import {
+  STORAGE_KEYS,
+  isAppFactoryReset,
+  performFullFactoryReset,
+  getSubscriptionState,
+  saveSubscriptionState,
+  saveCollection,
+  saveBusinessProfile,
+  getSuperAdmins,
+  saveSuperAdmins,
+  type SuperAdminAccount,
+} from "@/lib/local-store";
 import { api } from "@/lib/api";
 import { cn, formatMoney } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
@@ -282,7 +293,7 @@ const INITIAL_PAYMENTS: RentPaymentRecord[] = [
   },
 ];
 
-type ActiveTab = "tenants" | "payments" | "plans";
+type ActiveTab = "tenants" | "payments" | "plans" | "admins";
 
 export default function SuperAdminPage() {
   const { language, setLanguage, user, isAuthenticated } = useAuthStore();
@@ -291,7 +302,100 @@ export default function SuperAdminPage() {
 
   useEffect(() => {
     setAuthChecked(true);
+    setSuperAdmins(getSuperAdmins());
   }, []);
+
+  // Super Admin Account Management State
+  const [superAdmins, setSuperAdmins] = useState<SuperAdminAccount[]>([]);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [editingAdmin, setEditingAdmin] = useState<SuperAdminAccount | null>(null);
+  const [visibleAdminPassIds, setVisibleAdminPassIds] = useState<Record<string, boolean>>({});
+  const [adminForm, setAdminForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "Super Admin",
+  });
+
+  const openCreateAdmin = () => {
+    setEditingAdmin(null);
+    setAdminForm({ name: "", email: "", password: "", role: "Co-Super Admin" });
+    setAdminModalOpen(true);
+  };
+
+  const openEditAdmin = (sa: SuperAdminAccount) => {
+    setEditingAdmin(sa);
+    setAdminForm({
+      name: sa.name,
+      email: sa.email,
+      password: sa.password,
+      role: sa.role,
+    });
+    setAdminModalOpen(true);
+  };
+
+  const handleSaveAdmin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = adminForm.email.trim().toLowerCase();
+    const password = adminForm.password.trim();
+    if (!email || !password) {
+      toast.error(isBn ? "জিমেইল ও পাসওয়ার্ড দিন" : "Email and password are required");
+      return;
+    }
+    if (password.length < 6) {
+      toast.error(isBn ? "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে" : "Password must be at least 6 characters");
+      return;
+    }
+    if (editingAdmin) {
+      const next = superAdmins.map((sa) =>
+        sa.id === editingAdmin.id
+          ? {
+              ...sa,
+              name: adminForm.name.trim() || sa.name,
+              email,
+              password,
+              role: adminForm.role.trim() || sa.role,
+            }
+          : sa
+      );
+      setSuperAdmins(next);
+      saveSuperAdmins(next);
+      toast.success(isBn ? "সুপার অ্যাডমিন আপডেট হয়েছে!" : "Super Admin updated!");
+    } else {
+      if (superAdmins.some((sa) => sa.email.toLowerCase() === email)) {
+        toast.error(isBn ? "এই ইমেইলটি ইতোমধ্যে আছে" : "This email already exists");
+        return;
+      }
+      const created: SuperAdminAccount = {
+        id: `sa-${Date.now()}`,
+        name: adminForm.name.trim() || "Super Admin",
+        email,
+        password,
+        role: adminForm.role.trim() || "Co-Super Admin",
+        createdAt: new Date().toISOString().split("T")[0],
+      };
+      const next = [...superAdmins, created];
+      setSuperAdmins(next);
+      saveSuperAdmins(next);
+      toast.success(isBn ? "নতুন সুপার অ্যাডমিন যুক্ত হয়েছে!" : "New Super Admin added!");
+    }
+    setAdminModalOpen(false);
+  };
+
+  const handleDeleteAdmin = (sa: SuperAdminAccount) => {
+    if (superAdmins.length <= 1) {
+      toast.error(
+        isBn
+          ? "অন্তত ১টি সুপার অ্যাডমিন অ্যাকাউন্ট থাকতে হবে!"
+          : "At least 1 Super Admin account must remain!"
+      );
+      return;
+    }
+    const next = superAdmins.filter((x) => x.id !== sa.id);
+    setSuperAdmins(next);
+    saveSuperAdmins(next);
+    toast.success(isBn ? `"${sa.email}" ডিলিট করা হয়েছে` : `Deleted "${sa.email}"`);
+  };
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("tenants");
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
@@ -1149,6 +1253,20 @@ export default function SuperAdminPage() {
             <Sliders className="w-4 h-4" />
             <span>{isBn ? `সাবস্ক্রিপশন প্যাকেজ (${plans.length})` : `Rental Plans (${plans.length})`}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("admins")}
+            className={cn(
+              "px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all",
+              activeTab === "admins"
+                ? "bg-navy-900 dark:bg-gold-500 text-white dark:text-navy-950 shadow"
+                : "text-gray-600 dark:text-navy-300 hover:bg-gray-100 dark:hover:bg-navy-700"
+            )}
+          >
+            <Shield className="w-4 h-4" />
+            <span>{isBn ? `সুপার অ্যাডমিন (${superAdmins.length})` : `Super Admins (${superAdmins.length})`}</span>
+          </button>
         </div>
 
         {/* ═══════════════════════════════════════════════════════════════════ */}
@@ -1628,6 +1746,210 @@ export default function SuperAdminPage() {
               ))}
             </div>
           </section>
+        )}
+
+        {/* ═══════════════════════════════════════════════════════════════════ */}
+        {/* TAB 4: SUPER ADMIN ACCOUNTS (ADD, EDIT, DELETE EMAIL & PASSWORD)    */}
+        {/* ═══════════════════════════════════════════════════════════════════ */}
+        {activeTab === "admins" && (
+          <section className="bg-white dark:bg-navy-800 rounded-2xl p-6 shadow-card border border-gray-100 dark:border-navy-700 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-gray-100 dark:border-navy-700">
+              <div>
+                <h2 className="text-lg font-bold text-navy-900 dark:text-white flex items-center gap-2">
+                  <Shield className="w-5 h-5 text-gold-500" />
+                  {isBn ? "সুপার অ্যাডমিন অ্যাকাউন্টস (জিমেইল ও পাসওয়ার্ড)" : "Super Admin Accounts (Gmail & Password)"}
+                </h2>
+                <p className="text-xs text-gray-500 dark:text-navy-300 mt-0.5">
+                  {isBn
+                    ? "এখান থেকে মূল সুপার অ্যাডমিনের জিমেইল ও পাসওয়ার্ড যুক্ত, এডিট এবং ডিলিট করুন"
+                    : "Add, edit, or delete Super Admin Gmail credentials that control the entire platform"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openCreateAdmin}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-bold shadow"
+              >
+                <Plus className="w-4 h-4" />
+                {isBn ? "নতুন সুপার অ্যাডমিন" : "Add Super Admin"}
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-gray-100 dark:border-navy-700 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                    <th className="py-3 px-3">{isBn ? "নাম ও রোল" : "Name & Role"}</th>
+                    <th className="py-3 px-3">{isBn ? "সুপার অ্যাডমিন জিমেইল" : "Admin Gmail / Email"}</th>
+                    <th className="py-3 px-3">{isBn ? "পাসওয়ার্ড" : "Password"}</th>
+                    <th className="py-3 px-3">{isBn ? "তৈরির তারিখ" : "Created"}</th>
+                    <th className="py-3 px-3 text-right">{isBn ? "অ্যাকশন" : "Actions"}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-navy-700">
+                  {superAdmins.map((sa) => {
+                    const isShown = !!visibleAdminPassIds[sa.id];
+                    return (
+                      <tr key={sa.id} className="hover:bg-gray-50/50 dark:hover:bg-navy-900/30">
+                        <td className="py-3.5 px-3">
+                          <p className="font-bold text-navy-900 dark:text-white">{sa.name}</p>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-600 dark:text-gold-400">
+                            {sa.role}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-3 font-mono text-xs font-bold text-navy-800 dark:text-slate-200">
+                          {sa.email}
+                        </td>
+                        <td className="py-3.5 px-3">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                              {isShown ? sa.password : "••••••••••••"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisibleAdminPassIds((prev) => ({ ...prev, [sa.id]: !prev[sa.id] }))
+                              }
+                              className="p-1 rounded hover:bg-gray-100 dark:hover:bg-navy-700 text-gray-400"
+                              title={isShown ? "Hide" : "Show"}
+                            >
+                              {isShown ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(`Email: ${sa.email}\nPassword: ${sa.password}`);
+                                toast.success(isBn ? "অ্যাডমিন ক্রেডেনশিয়াল কপি হয়েছে" : "Admin credentials copied");
+                              }}
+                              className="p-1 rounded hover:bg-gray-100 dark:hover:bg-navy-700 text-gold-500"
+                              title="Copy"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 text-xs text-gray-500 dark:text-navy-300">
+                          {sa.createdAt}
+                        </td>
+                        <td className="py-3.5 px-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditAdmin(sa)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-600 hover:bg-blue-500 hover:text-white transition-all"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                              {isBn ? "এডিট" : "Edit"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAdmin(sa)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-red-500/10 text-red-600 hover:bg-red-500 hover:text-white transition-all"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              {isBn ? "ডিলিট" : "Delete"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* MODAL: ADD / EDIT SUPER ADMIN */}
+        {adminModalOpen && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-navy-800 rounded-2xl p-6 shadow-2xl border border-gray-100 dark:border-navy-700 w-full max-w-md space-y-4">
+              <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-navy-700">
+                <h3 className="font-bold text-base text-navy-900 dark:text-white flex items-center gap-2">
+                  <Shield className="w-5 h-5 text-gold-500" />
+                  {editingAdmin
+                    ? isBn ? "সুপার অ্যাডমিন এডিট করুন" : "Edit Super Admin"
+                    : isBn ? "নতুন সুপার অ্যাডমিন যুক্ত করুন" : "Add New Super Admin"}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setAdminModalOpen(false)}
+                  className="text-gray-400 hover:text-navy-900 dark:hover:text-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveAdmin} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-navy-200 mb-1">
+                    {isBn ? "অ্যাডমিনের নাম" : "Admin Name"}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Main Owner"
+                    value={adminForm.name}
+                    onChange={(e) => setAdminForm((f) => ({ ...f, name: e.target.value }))}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-navy-200 mb-1">
+                    {isBn ? "সুপার অ্যাডমিন জিমেইল / ইমেইল *" : "Super Admin Gmail / Email *"}
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="yourname@gmail.com"
+                    value={adminForm.email}
+                    onChange={(e) => setAdminForm((f) => ({ ...f, email: e.target.value }))}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-navy-200 mb-1">
+                    {isBn ? "পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *" : "Password (min 6 chars) *"}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="StrongPassword@2026"
+                    value={adminForm.password}
+                    onChange={(e) => setAdminForm((f) => ({ ...f, password: e.target.value }))}
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-navy-200 mb-1">
+                    {isBn ? "পদবি / রোল" : "Role"}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Primary Super Admin"
+                    value={adminForm.role}
+                    onChange={(e) => setAdminForm((f) => ({ ...f, role: e.target.value }))}
+                    className={inputCls}
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setAdminModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-gray-200 dark:border-navy-600 text-xs font-bold text-gray-600 dark:text-navy-300"
+                  >
+                    {isBn ? "বাতিল" : "Cancel"}
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold text-xs shadow"
+                  >
+                    {isBn ? "সেভ করুন" : "Save Admin"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
         )}
 
         {/* ═══════════════════════════════════════════════════════════════════ */}

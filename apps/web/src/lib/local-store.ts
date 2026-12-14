@@ -33,6 +33,7 @@ export const STORAGE_KEYS = {
   POS_PREFS: "nexora_pos_prefs",
   CASH_DRAWER: "nexora_cash_drawer_config",
   DRAWER_LOGS: "nexora_drawer_logs",
+  SUPER_ADMINS: "nexora_super_admins",
 } as const;
 
 export interface StoredOrderItem {
@@ -250,5 +251,46 @@ export function saveBusinessProfile(profile: LocalBusinessProfile): void {
   try {
     localStorage.setItem(STORAGE_KEYS.BUSINESS_PROFILE, JSON.stringify(profile));
     window.dispatchEvent(new Event("nexora-business-profile-updated"));
+  } catch {}
+}
+
+export interface SuperAdminAccount {
+  id: string;
+  name: string;
+  email: string;
+  password: string;
+  role: string;
+  createdAt: string;
+}
+
+export function getDefaultSuperAdmins(): SuperAdminAccount[] {
+  return [
+    {
+      id: "sa-primary",
+      name: "NEXORA Super Admin",
+      email: (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || "admin@nexorapos.com").toLowerCase(),
+      password: process.env.NEXT_PUBLIC_SUPER_ADMIN_PASSWORD || "NexoraSuperAdmin@2026",
+      role: "Primary Super Admin",
+      createdAt: "2026-01-01",
+    },
+  ];
+}
+
+export function getSuperAdmins(): SuperAdminAccount[] {
+  if (typeof window === "undefined") return getDefaultSuperAdmins();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SUPER_ADMINS);
+    if (!raw) return getDefaultSuperAdmins();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : getDefaultSuperAdmins();
+  } catch {
+    return getDefaultSuperAdmins();
+  }
+}
+
+export function saveSuperAdmins(list: SuperAdminAccount[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.SUPER_ADMINS, JSON.stringify(list));
   } catch {}
 }
