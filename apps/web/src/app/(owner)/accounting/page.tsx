@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +24,8 @@ import {
   Sparkles,
   Download,
   Printer,
+  Edit2,
+  Trash2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection } from "@/lib/local-store";
@@ -166,8 +168,20 @@ export default function AccountingPage() {
   const [expForm, setExpForm] = useState({
     description: "",
     amount: "",
+    category: "Office Cost & Stationery",
     paymentMethod: "CASH" as "CASH" | "CARD" | "BKASH" | "NAGAD",
   });
+  const [expenseFilter, setExpenseFilter] = useState<string>("ALL");
+  const [editingExpense, setEditingExpense] = useState<ExpenseRow | null>(null);
+
+  const EXPENSE_CATEGORIES = [
+    { id: "Office Cost & Stationery", labelBn: "অফিস কস্ট" },
+    { id: "Staff Salary & Cost", labelBn: "স্টাফ স্যালারি ও কস্ট" },
+    { id: "Staff Meal & Bazar", labelBn: "স্টাফ বাজার খরচ" },
+    { id: "Repairs & Maintenance", labelBn: "রিপেয়ারিং ও মেইনটেন্যান্স" },
+    { id: "Rent, Gas & Utilities", labelBn: "ভাড়া ও ইউটিলিটি" },
+    { id: "Compensation & Other Costs", labelBn: "কম্পেন্স ও অন্যান্য খরচ" },
+  ];
 
   const [jeDesc, setJeDesc] = useState("");
   const [jeLines, setJeLines] = useState([
@@ -299,6 +313,32 @@ export default function AccountingPage() {
       toast.error(isBn ? "বিবরণ ও টাকার পরিমাণ দিন" : "Description and amount are required");
       return;
     }
+
+    if (editingExpense) {
+      const updated = localExpenses.map((ex) =>
+        ex.id === editingExpense.id
+          ? {
+              ...ex,
+              description: expForm.description.trim(),
+              amount: Number(expForm.amount).toFixed(2),
+              paymentMethod: expForm.paymentMethod,
+              category: { name: expForm.category },
+            }
+          : ex
+      );
+      setLocalExpenses(updated);
+      saveCollection(STORAGE_KEYS.EXPENSES, updated);
+      const nextOpex = updated
+        .filter((ex) => ex.status !== "REJECTED")
+        .reduce((s, ex) => s + (parseFloat(ex.amount) || 0), 0);
+      setLiveKpis((k) => ({ ...k, opex: nextOpex }));
+      toast.success(isBn ? "খরচ আপডেট হয়েছে" : "Expense updated");
+      setEditingExpense(null);
+      setIsNewExpenseOpen(false);
+      setExpForm({ description: "", amount: "", category: "Office Cost & Stationery", paymentMethod: "CASH" });
+      return;
+    }
+
     const newExp: ExpenseRow = {
       id: `exp-${Date.now()}`,
       description: expForm.description.trim(),
@@ -306,7 +346,7 @@ export default function AccountingPage() {
       paymentMethod: expForm.paymentMethod,
       status: "APPROVED",
       date: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      category: { name: "General Expense" },
+      category: { name: expForm.category || "Office Cost & Stationery" },
     };
     const updated = [newExp, ...localExpenses];
     setLocalExpenses(updated);
@@ -318,7 +358,18 @@ export default function AccountingPage() {
     }));
     toast.success(isBn ? "খরচ রেকর্ড করা হয়েছে" : "Expense recorded & saved");
     setIsNewExpenseOpen(false);
-    setExpForm({ description: "", amount: "", paymentMethod: "CASH" });
+    setExpForm({ description: "", amount: "", category: "Office Cost & Stationery", paymentMethod: "CASH" });
+  };
+
+  const handleDeleteExpense = (exp: ExpenseRow) => {
+    const updated = localExpenses.filter((x) => x.id !== exp.id);
+    setLocalExpenses(updated);
+    saveCollection(STORAGE_KEYS.EXPENSES, updated);
+    const nextOpex = updated
+      .filter((ex) => ex.status !== "REJECTED")
+      .reduce((s, ex) => s + (parseFloat(ex.amount) || 0), 0);
+    setLiveKpis((k) => ({ ...k, opex: nextOpex }));
+    toast.success(isBn ? "খরচ মুছে ফেলা হয়েছে" : "Expense deleted");
   };
 
   return (
@@ -569,16 +620,27 @@ export default function AccountingPage() {
         </section>
       )}
 
-      {/* TAB 2: Operating Expenses */}
+      {/* TAB 2: Operating & Other Expenses */}
       {tab === "expenses" && (
         <section className="bg-navy-900/70 backdrop-blur-md rounded-2xl border border-navy-700/80 shadow-xl overflow-hidden p-6 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-navy-800">
-            <h2 className="text-base font-bold text-white flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-gold-400" />
-              <span>{isBn ? "অপারেটিং ব্যয় ও ভাউচার" : "Operating Expenses & Petty Cash"}</span>
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-navy-800">
+            <div>
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-gold-400" />
+                <span>{isBn ? "অপারেটিং ও অন্যান্য খরচ (অফিস, স্টাফ, রিপেয়ার, কম্পেন্স)" : "Operating & Other Expenses"}</span>
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {isBn
+                  ? "র ম্যাটেরিয়াল বাদে অফিস কস্ট, স্টাফ স্যালারি/বাজার, রিপেয়ারিং ও অন্যান্য সব খরচ এখানে লিখুন"
+                  : "Record Office Cost, Staff Salary/Meal, Repairs & Maintenance, Rent & Compensation"}
+              </p>
+            </div>
             <button
-              onClick={() => setIsNewExpenseOpen(true)}
+              onClick={() => {
+                setEditingExpense(null);
+                setExpForm({ description: "", amount: "", category: "Office Cost & Stationery", paymentMethod: "CASH" });
+                setIsNewExpenseOpen(true);
+              }}
               className="px-3.5 py-1.5 rounded-lg bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold text-xs transition-all flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -586,44 +648,96 @@ export default function AccountingPage() {
             </button>
           </div>
 
-          <div className="divide-y divide-navy-800/80">
-            {expenses.map((exp) => (
-              <div key={exp.id} className="py-3.5 flex items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-sm text-white">{exp.description}</span>
-                    <span
-                      className={cn(
-                        "text-[10px] font-extrabold px-2 py-0.5 rounded-full border",
-                        exp.status === "APPROVED"
-                          ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
-                          : "bg-amber-500/20 text-amber-400 border-amber-500/30"
-                      )}
-                    >
-                      {exp.status}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 mt-1">
-                    {exp.category?.name || "General OpEx"} • {exp.date} • Paid via {exp.paymentMethod}
-                  </p>
-                </div>
-
-                <div className="text-right">
-                  <p className="text-base font-extrabold text-gold-400 font-mono">
-                    {formatMoney(exp.amount)}
-                  </p>
-                  {exp.status === "PENDING" && (
-                    <button
-                      onClick={() => toast.success("Expense voucher approved & posted to ledger")}
-                      className="text-xs text-emerald-400 hover:text-emerald-300 font-bold mt-1 inline-flex items-center gap-1"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Approve Voucher</span>
-                    </button>
+          {/* Category Filter Chips */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setExpenseFilter("ALL")}
+              className={cn(
+                "px-3 py-1 rounded-full text-[11px] font-bold border transition-all",
+                expenseFilter === "ALL"
+                  ? "bg-gold-500 text-navy-950 border-gold-500"
+                  : "bg-navy-950/60 text-slate-300 border-navy-800 hover:border-gold-500/40"
+              )}
+            >
+              {isBn ? "সব খরচ" : "All"} ({expenses.length})
+            </button>
+            {EXPENSE_CATEGORIES.map((cat) => {
+              const catSum = expenses
+                .filter((e) => (e.category?.name || "") === cat.id)
+                .reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setExpenseFilter(cat.id)}
+                  className={cn(
+                    "px-3 py-1 rounded-full text-[11px] font-bold border transition-all",
+                    expenseFilter === cat.id
+                      ? "bg-gold-500 text-navy-950 border-gold-500"
+                      : "bg-navy-950/60 text-slate-300 border-navy-800 hover:border-gold-500/40"
                   )}
+                >
+                  {isBn ? cat.labelBn : cat.id} {catSum > 0 ? `(৳${catSum.toLocaleString()})` : ""}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="divide-y divide-navy-800/80">
+            {expenses
+              .filter((e) => expenseFilter === "ALL" || (e.category?.name || "") === expenseFilter)
+              .map((exp) => (
+                <div key={exp.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-bold text-sm text-white">{exp.description}</p>
+                      {exp.category?.name && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                          {exp.category.name}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {exp.paymentMethod} • {exp.date}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <div className="text-right">
+                      <p className="text-sm font-extrabold font-mono text-gold-400">
+                        {formatMoney(exp.amount)}
+                      </p>
+                      <span className="text-[10px] font-bold text-emerald-400">{exp.status}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingExpense(exp);
+                        setExpForm({
+                          description: exp.description,
+                          amount: exp.amount,
+                          category: exp.category?.name || "Office Cost & Stationery",
+                          paymentMethod: (exp.paymentMethod as any) || "CASH",
+                        });
+                        setIsNewExpenseOpen(true);
+                      }}
+                      className="p-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500 text-blue-400 hover:text-white transition-all print:hidden"
+                      title={isBn ? "এডিট করুন" : "Edit Expense"}
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteExpense(exp)}
+                      className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-400 hover:text-white transition-all print:hidden"
+                      title={isBn ? "ডিলিট করুন" : "Delete Expense"}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
           </div>
         </section>
       )}
@@ -757,14 +871,41 @@ export default function AccountingPage() {
             <div className="flex items-center justify-between pb-3 border-b border-navy-800">
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-gold-400" />
-                <span>{isBn ? "অপারেটিং খরচ ভাউচার তৈরি" : "Record Expense Voucher"}</span>
+                <span>
+                  {editingExpense
+                    ? isBn ? "খরচ এডিট করুন" : "Edit Expense Voucher"
+                    : isBn ? "অপারেটিং / অন্যান্য খরচ যোগ" : "Record Operating / Other Expense"}
+                </span>
               </h3>
-              <button onClick={() => setIsNewExpenseOpen(false)} className="text-slate-400 hover:text-white">
+              <button
+                onClick={() => {
+                  setIsNewExpenseOpen(false);
+                  setEditingExpense(null);
+                }}
+                className="text-slate-400 hover:text-white"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleCreateExpense} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
+                  {isBn ? "খরচের ধরন (ক্যাটাগরি) *" : "Expense Category *"}
+                </label>
+                <select
+                  value={expForm.category}
+                  onChange={(e) => setExpForm({ ...expForm, category: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-navy-700 bg-navy-950 text-white text-sm"
+                >
+                  {EXPENSE_CATEGORIES.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {isBn ? `${cat.labelBn} (${cat.id})` : cat.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5">
                   {isBn ? "খরচের বিবরণ *" : "Expense Description *"}
