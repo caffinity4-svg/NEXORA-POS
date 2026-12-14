@@ -28,6 +28,7 @@ import {
   ShoppingBag,
   Trash2,
   Check,
+  Edit2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection } from "@/lib/local-store";
@@ -328,6 +329,16 @@ export default function InventoryPage() {
   const [isAdjOpen, setIsAdjOpen] = useState(false);
   const [isReqOpen, setIsReqOpen] = useState(false);
   const [previewInvoice, setPreviewInvoice] = useState<string | null>(null);
+  const [editingMovement, setEditingMovement] = useState<MovementRow | null>(null);
+  const [editingStockItem, setEditingStockItem] = useState<StockItemRow | null>(null);
+  const [stockEditForm, setStockEditForm] = useState({
+    name: "",
+    quantity: "",
+    unit: "kg",
+    costPrice: "",
+    minThreshold: "10",
+    warehouseId: "",
+  });
 
   const [adjForm, setAdjForm] = useState({
     warehouseId: "",
@@ -488,12 +499,54 @@ export default function InventoryPage() {
     const isOut = adjForm.type === "ADJUSTMENT_OUT" || adjForm.type === "WASTE";
     const signedQty = `${isOut ? "-" : "+"}${Math.abs(qtyNum)} ${selectedStock?.product.unit || adjForm.unit}`;
 
+    // Auto-calculate Stock Out costing from unit cost if not manually entered
+    const computedOutCost =
+      isOut && !adjForm.purchaseCost.trim() && selectedStock
+        ? (Math.abs(qtyNum) * (parseFloat(selectedStock.costPrice) || 0)).toFixed(2)
+        : "";
+    const resolvedCost = adjForm.purchaseCost.trim() || computedOutCost || undefined;
+
+    if (editingMovement) {
+      const updatedMovements = localMovements.map((m) =>
+        m.id === editingMovement.id
+          ? {
+              ...m,
+              type: adjForm.type,
+              quantity: signedQty,
+              notes: adjForm.notes.trim(),
+              purchaseCost: resolvedCost,
+              invoicePhoto: adjForm.invoicePhoto || undefined,
+              warehouse: { name: wh?.name || m.warehouse.name },
+              product: { name: resolvedItemName },
+            }
+          : m
+      );
+      setLocalMovements(updatedMovements);
+      saveCollection(STORAGE_KEYS.INVENTORY_MOVEMENTS, updatedMovements);
+      window.dispatchEvent(new Event("nexora-inventory-updated"));
+      toast.success(isBn ? "স্টক এন্ট্রি আপডেট হয়েছে!" : "Movement entry updated!");
+      setEditingMovement(null);
+      setAdjForm({
+        warehouseId: "",
+        productId: "",
+        itemName: "",
+        unit: "kg",
+        type: "ADJUSTMENT_IN",
+        quantity: "",
+        purchaseCost: "",
+        invoicePhoto: "",
+        notes: "",
+      });
+      setIsAdjOpen(false);
+      return;
+    }
+
     const newMovement: MovementRow = {
       id: `mov-${Date.now()}`,
       type: adjForm.type,
       quantity: signedQty,
       notes: adjForm.notes.trim(),
-      purchaseCost: adjForm.purchaseCost.trim() || undefined,
+      purchaseCost: resolvedCost,
       invoicePhoto: adjForm.invoicePhoto || undefined,
       createdAt: new Date().toLocaleString([], {
         year: "numeric",
@@ -560,6 +613,7 @@ export default function InventoryPage() {
         ? isBn ? "অফলাইনে সেভ হয়েছে — অনলাইন হলেই সিঙ্ক হবে!" : "Saved offline — will auto-sync when online!"
         : isBn ? "স্টক সমন্বয় ও ইনভয়েস রেকর্ড করা হয়েছে" : "Stock adjustment posted to audit ledger"
     );
+    window.dispatchEvent(new Event("nexora-inventory-updated"));
     setAdjForm({
       warehouseId: "",
       productId: "",
@@ -812,13 +866,49 @@ export default function InventoryPage() {
                       </p>
                     </div>
 
-                    <div className="text-right">
-                      <p className="text-base font-extrabold font-mono text-white">
-                        {item.quantity} <span className="text-xs text-slate-400 font-normal">{item.product.unit}</span>
-                      </p>
-                      <p className="text-xs text-slate-400 font-mono mt-0.5">
-                        @ {formatMoney(item.costPrice)} / {item.product.unit}
-                      </p>
+                    <div className="flex items-center gap-3">
+                      <div className="text-right">
+                        <p className="text-base font-extrabold font-mono text-white">
+                          {item.quantity} <span className="text-xs text-slate-400 font-normal">{item.product.unit}</span>
+                        </p>
+                        <p className="text-xs text-slate-400 font-mono mt-0.5">
+                          @ {formatMoney(item.costPrice)} / {item.product.unit}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingStockItem(item);
+                            setStockEditForm({
+                              name: item.product.name,
+                              quantity: item.quantity,
+                              unit: item.product.unit,
+                              costPrice: item.costPrice,
+                              minThreshold: String(item.minThreshold ?? 10),
+                              warehouseId: item.warehouse.id,
+                            });
+                          }}
+                          className="p-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500 text-blue-400 hover:text-white transition-all"
+                          title={isBn ? "স্টক এডিট করুন" : "Edit Stock Item"}
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = localStock.filter((s) => s.id !== item.id);
+                            setLocalStock(next);
+                            saveCollection(STORAGE_KEYS.INVENTORY, next);
+                            window.dispatchEvent(new Event("nexora-inventory-updated"));
+                            toast.success(isBn ? "স্টক আইটেম মুছে ফেলা হয়েছে" : "Stock item deleted");
+                          }}
+                          className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-400 hover:text-white transition-all"
+                          title={isBn ? "মুছুন" : "Delete"}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -878,16 +968,56 @@ export default function InventoryPage() {
                       </div>
                     </div>
 
-                    <div className="text-right">
-                      <span
-                        className={cn(
-                          "font-mono text-sm font-extrabold flex items-center justify-end gap-1",
-                          isOut ? "text-amber-400" : "text-emerald-400"
-                        )}
+                    <div className="flex items-center gap-2.5">
+                      <div className="text-right">
+                        <span
+                          className={cn(
+                            "font-mono text-sm font-extrabold flex items-center justify-end gap-1",
+                            isOut ? "text-amber-400" : "text-emerald-400"
+                          )}
+                        >
+                          {isOut ? <ArrowDownRight className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
+                          {m.quantity}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const qtyParts = m.quantity.replace(/^[+-]/, "").trim().split(" ");
+                          const whMatch = warehouses.find((w) => w.name === m.warehouse.name);
+                          setEditingMovement(m);
+                          setAdjForm({
+                            warehouseId: whMatch?.id || warehouses[0]?.id || "",
+                            productId: "",
+                            itemName: m.product.name,
+                            unit: qtyParts[1] || "kg",
+                            type: (m.type as any) || "ADJUSTMENT_IN",
+                            quantity: qtyParts[0] || "",
+                            purchaseCost: m.purchaseCost || "",
+                            invoicePhoto: m.invoicePhoto || "",
+                            notes: m.notes || "",
+                          });
+                          setIsAdjOpen(true);
+                        }}
+                        className="p-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500 text-blue-400 hover:text-white transition-all"
+                        title={isBn ? "এন্ট্রি এডিট করুন" : "Edit Entry"}
                       >
-                        {isOut ? <ArrowDownRight className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
-                        {m.quantity}
-                      </span>
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = localMovements.filter((x) => x.id !== m.id);
+                          setLocalMovements(next);
+                          saveCollection(STORAGE_KEYS.INVENTORY_MOVEMENTS, next);
+                          window.dispatchEvent(new Event("nexora-inventory-updated"));
+                          toast.success(isBn ? "মুভমেন্ট মুছে ফেলা হয়েছে" : "Movement deleted");
+                        }}
+                        className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-400 hover:text-white transition-all"
+                        title={isBn ? "মুছুন" : "Delete"}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 );
@@ -1184,9 +1314,19 @@ export default function InventoryPage() {
             <div className="flex items-center justify-between pb-3 border-b border-navy-800">
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <Boxes className="w-5 h-5 text-gold-400" />
-                <span>{isBn ? "নতুন স্টক সমন্বয় এন্ট্রি" : "Post Stock Adjustment"}</span>
+                <span>
+                  {editingMovement
+                    ? isBn ? "স্টক সমন্বয় এডিট করুন" : "Edit Stock Adjustment"
+                    : isBn ? "নতুন স্টক সমন্বয় এন্ট্রি" : "Post Stock Adjustment"}
+                </span>
               </h3>
-              <button onClick={() => setIsAdjOpen(false)} className="text-slate-400 hover:text-white">
+              <button
+                onClick={() => {
+                  setIsAdjOpen(false);
+                  setEditingMovement(null);
+                }}
+                className="text-slate-400 hover:text-white"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1559,6 +1699,155 @@ export default function InventoryPage() {
               alt="Invoice"
               className="w-full max-h-[70vh] object-contain rounded-xl bg-black"
             />
+          </div>
+        </div>
+      )}
+
+      {/* Edit Stock Item Modal */}
+      {editingStockItem && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-navy-900 border border-navy-700 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-navy-800">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                <Edit2 className="w-4 h-4 text-gold-400" />
+                <span>{isBn ? "স্টক আইটেম এডিট করুন" : "Edit Stock Item"}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingStockItem(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const wh = warehouses.find((w) => w.id === stockEditForm.warehouseId) || editingStockItem.warehouse;
+                const updated = localStock.map((s) =>
+                  s.id === editingStockItem.id
+                    ? {
+                        ...s,
+                        quantity: stockEditForm.quantity || s.quantity,
+                        costPrice: stockEditForm.costPrice || s.costPrice,
+                        minThreshold: parseFloat(stockEditForm.minThreshold) || s.minThreshold,
+                        warehouse: { id: wh.id, name: wh.name },
+                        product: {
+                          ...s.product,
+                          name: stockEditForm.name.trim() || s.product.name,
+                          unit: stockEditForm.unit.trim() || s.product.unit,
+                        },
+                      }
+                    : s
+                );
+                setLocalStock(updated);
+                saveCollection(STORAGE_KEYS.INVENTORY, updated);
+                window.dispatchEvent(new Event("nexora-inventory-updated"));
+                toast.success(isBn ? "স্টক আইটেম আপডেট হয়েছে!" : "Stock item updated!");
+                setEditingStockItem(null);
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-bold text-slate-300 uppercase mb-1">
+                  {isBn ? "পণ্যের নাম *" : "Item Name *"}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={stockEditForm.name}
+                  onChange={(e) => setStockEditForm({ ...stockEditForm, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-navy-700 bg-navy-950 text-white text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 uppercase mb-1">
+                    {isBn ? "পরিমাণ *" : "Quantity *"}
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={stockEditForm.quantity}
+                    onChange={(e) => setStockEditForm({ ...stockEditForm, quantity: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-navy-700 bg-navy-950 text-white font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 uppercase mb-1">
+                    {isBn ? "একক" : "Unit"}
+                  </label>
+                  <input
+                    type="text"
+                    value={stockEditForm.unit}
+                    onChange={(e) => setStockEditForm({ ...stockEditForm, unit: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-navy-700 bg-navy-950 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gold-400 uppercase mb-1">
+                    {isBn ? "একক মূল্য (৳)" : "Unit Cost (৳)"}
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={stockEditForm.costPrice}
+                    onChange={(e) => setStockEditForm({ ...stockEditForm, costPrice: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-gold-500/40 bg-navy-950 text-gold-300 font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 uppercase mb-1">
+                    {isBn ? "লো-স্টক সীমা" : "Min Threshold"}
+                  </label>
+                  <input
+                    type="number"
+                    value={stockEditForm.minThreshold}
+                    onChange={(e) => setStockEditForm({ ...stockEditForm, minThreshold: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-navy-700 bg-navy-950 text-white font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 uppercase mb-1">
+                    {isBn ? "ওয়ারহাউজ" : "Warehouse"}
+                  </label>
+                  <select
+                    value={stockEditForm.warehouseId}
+                    onChange={(e) => setStockEditForm({ ...stockEditForm, warehouseId: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-navy-700 bg-navy-950 text-white text-xs"
+                  >
+                    {warehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-navy-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingStockItem(null)}
+                  className="px-4 py-2 rounded-xl text-slate-400 hover:text-white text-xs font-bold"
+                >
+                  {isBn ? "বাতিল" : "Cancel"}
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-extrabold shadow"
+                >
+                  {isBn ? "সেভ করুন" : "Save Changes"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

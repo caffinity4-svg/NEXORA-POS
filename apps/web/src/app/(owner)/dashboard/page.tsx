@@ -132,22 +132,68 @@ export default function OwnerDashboardPage() {
   const [isLiveMode, setIsLiveMode] = useState(false);
   const [storedOrders, setStoredOrders] = useState<StoredOrder[]>([]);
   const [tableStats, setTableStats] = useState<{ occupied: number; total: number }>({ occupied: 14, total: 18 });
+  const [invStats, setInvStats] = useState({
+    stockInCost: 0,
+    stockOutCost: 0,
+    currentStockValue: 0,
+    pendingBazar: 0,
+    movementCount: 0,
+  });
 
   useEffect(() => {
-    try {
-      const hasOrdersKey = localStorage.getItem(STORAGE_KEYS.ORDERS) !== null;
-      const reset = isAppFactoryReset();
-      if (reset || hasOrdersKey) {
-        setIsLiveMode(true);
-        setStoredOrders(loadCollection<StoredOrder>(STORAGE_KEYS.ORDERS, []));
-      }
-      const hasTablesKey = localStorage.getItem(STORAGE_KEYS.TABLES) !== null;
-      if (reset || hasTablesKey) {
-        const tbls = loadCollection<any>(STORAGE_KEYS.TABLES, []);
-        const occ = tbls.filter((t) => t.status === "OCCUPIED").length;
-        setTableStats({ occupied: occ, total: tbls.length });
-      }
-    } catch {}
+    const loadDashboardData = () => {
+      try {
+        const hasOrdersKey = localStorage.getItem(STORAGE_KEYS.ORDERS) !== null;
+        const reset = isAppFactoryReset();
+        if (reset || hasOrdersKey) {
+          setIsLiveMode(true);
+          setStoredOrders(loadCollection<StoredOrder>(STORAGE_KEYS.ORDERS, []));
+        }
+        const hasTablesKey = localStorage.getItem(STORAGE_KEYS.TABLES) !== null;
+        if (reset || hasTablesKey) {
+          const tbls = loadCollection<any>(STORAGE_KEYS.TABLES, []);
+          const occ = tbls.filter((t) => t.status === "OCCUPIED").length;
+          setTableStats({ occupied: occ, total: tbls.length });
+        }
+
+        // Load Inventory Stock, Movements (In/Out Costing), and Bazar Requisitions
+        const stockRows = loadCollection<any>(STORAGE_KEYS.INVENTORY, []);
+        const movRows = loadCollection<any>(STORAGE_KEYS.INVENTORY_MOVEMENTS, []);
+        const reqRows = loadCollection<any>(STORAGE_KEYS.BAZAR_REQUISITIONS, []);
+
+        const currentStockValue = stockRows.reduce(
+          (sum, s) => sum + (parseFloat(s.quantity) || 0) * (parseFloat(s.costPrice) || 0),
+          0
+        );
+        let stockInCost = 0;
+        let stockOutCost = 0;
+        for (const m of movRows) {
+          const cost = parseFloat(m.purchaseCost || "0") || 0;
+          if (m.type === "ADJUSTMENT_OUT" || m.type === "WASTE" || String(m.quantity || "").startsWith("-")) {
+            stockOutCost += cost;
+          } else {
+            stockInCost += cost;
+          }
+        }
+        const pendingBazar = reqRows.filter((r) => r.status !== "PURCHASED").length;
+
+        setInvStats({
+          stockInCost,
+          stockOutCost,
+          currentStockValue,
+          pendingBazar,
+          movementCount: movRows.length,
+        });
+      } catch {}
+    };
+
+    loadDashboardData();
+    window.addEventListener("nexora-inventory-updated", loadDashboardData);
+    window.addEventListener("storage", loadDashboardData);
+    return () => {
+      window.removeEventListener("nexora-inventory-updated", loadDashboardData);
+      window.removeEventListener("storage", loadDashboardData);
+    };
   }, []);
 
   const validOrders = useMemo(
@@ -353,6 +399,62 @@ export default function OwnerDashboardPage() {
           <p className="text-xs text-purple-300 mt-2.5 font-bold">
             77.7% {isBn ? "ডাইনিং এরিয়া অকুপাইড" : "Floor capacity active"}
           </p>
+        </div>
+      </div>
+
+      {/* Live Inventory & Bazar Costing Summary */}
+      <div className="bg-navy-900/70 backdrop-blur-md rounded-2xl p-5 border border-navy-700/80 shadow-lg space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Warehouse className="w-5 h-5 text-gold-400" />
+            <h2 className="text-sm sm:text-base font-bold text-white">
+              {isBn ? "ইনভেন্টরি ও বাজার কস্টিং (Stock In / Out)" : "Live Inventory & Bazar Costing (Stock In / Out)"}
+            </h2>
+          </div>
+          <Link
+            href="/inventory"
+            className="text-xs font-bold text-gold-400 hover:text-gold-300 flex items-center gap-1"
+          >
+            <span>{isBn ? "ইনভেন্টরি ও এডিট দেখুন →" : "Manage & Edit Inventory →"}</span>
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-xl bg-navy-950/70 border border-emerald-500/25">
+            <span className="text-[11px] font-bold uppercase text-slate-400">
+              {isBn ? "বাজার / স্টক ইন খরচ" : "Stock In / Bazar Cost"}
+            </span>
+            <p className="text-xl font-extrabold text-emerald-400 mt-1">
+              ৳{invStats.stockInCost.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-navy-950/70 border border-amber-500/25">
+            <span className="text-[11px] font-bold uppercase text-slate-400">
+              {isBn ? "স্টক আউট / ব্যবহার খরচ" : "Stock Out / Usage Cost"}
+            </span>
+            <p className="text-xl font-extrabold text-amber-400 mt-1">
+              ৳{invStats.stockOutCost.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-navy-950/70 border border-gold-500/25">
+            <span className="text-[11px] font-bold uppercase text-slate-400">
+              {isBn ? "বর্তমান স্টক ভ্যালু" : "Current Stock Value"}
+            </span>
+            <p className="text-xl font-extrabold text-gold-400 mt-1">
+              ৳{invStats.currentStockValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-navy-950/70 border border-purple-500/25">
+            <span className="text-[11px] font-bold uppercase text-slate-400">
+              {isBn ? "পেন্ডিং বাজার রিকুইজিশন" : "Pending Bazar Requests"}
+            </span>
+            <p className="text-xl font-extrabold text-purple-300 mt-1">
+              {invStats.pendingBazar} {isBn ? "টি" : "items"}
+            </p>
+          </div>
         </div>
       </div>
 
