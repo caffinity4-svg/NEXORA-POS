@@ -175,11 +175,35 @@ export default function AccountingPage() {
   const [localJournals, setLocalJournals] = useState<JournalRow[]>([]);
   const [localExpenses, setLocalExpenses] = useState<ExpenseRow[]>([]);
   const [isResetMode, setIsResetMode] = useState(false);
+  const [liveKpis, setLiveKpis] = useState({
+    assets: 1105500,
+    opex: 27400,
+    vat: 18400,
+  });
 
   useEffect(() => {
-    setIsResetMode(isAppFactoryReset());
-    setLocalJournals(loadCollection<JournalRow>(STORAGE_KEYS.JOURNALS, DEMO_JOURNALS));
-    setLocalExpenses(loadCollection<ExpenseRow>(STORAGE_KEYS.EXPENSES, DEMO_EXPENSES));
+    const reset = isAppFactoryReset();
+    setIsResetMode(reset);
+    const jList = loadCollection<JournalRow>(STORAGE_KEYS.JOURNALS, reset ? [] : DEMO_JOURNALS);
+    const eList = loadCollection<ExpenseRow>(STORAGE_KEYS.EXPENSES, reset ? [] : DEMO_EXPENSES);
+    setLocalJournals(jList);
+    setLocalExpenses(eList);
+
+    if (reset || localStorage.getItem(STORAGE_KEYS.ORDERS) !== null) {
+      const orders = loadCollection<any>(STORAGE_KEYS.ORDERS, []).filter((o) => o.status !== "VOIDED");
+      const stock = loadCollection<any>(STORAGE_KEYS.INVENTORY, []);
+      const cashIn = orders.reduce((s, o) => s + (parseFloat(o.total) || 0), 0);
+      const vatTotal = orders.reduce((s, o) => s + (parseFloat(o.taxAmount) || 0), 0);
+      const stockVal = stock.reduce((s, it) => s + (parseFloat(it.quantity) || 0) * (parseFloat(it.costPrice) || 0), 0);
+      const opexTotal = eList
+        .filter((e) => e.status !== "REJECTED")
+        .reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+      setLiveKpis({
+        assets: Math.max(0, cashIn + stockVal - opexTotal),
+        opex: opexTotal,
+        vat: vatTotal,
+      });
+    }
   }, []);
 
   // Queries with Fallbacks
@@ -284,6 +308,11 @@ export default function AccountingPage() {
     const updated = [newExp, ...localExpenses];
     setLocalExpenses(updated);
     saveCollection(STORAGE_KEYS.EXPENSES, updated);
+    setLiveKpis((k) => ({
+      ...k,
+      opex: k.opex + (parseFloat(newExp.amount) || 0),
+      assets: Math.max(0, k.assets - (parseFloat(newExp.amount) || 0)),
+    }));
     toast.success(isBn ? "খরচ রেকর্ড করা হয়েছে" : "Expense recorded & saved");
     setIsNewExpenseOpen(false);
     setExpForm({ description: "", amount: "", paymentMethod: "CASH" });
@@ -352,7 +381,7 @@ export default function AccountingPage() {
               {isBn ? "মোট বর্তমান সম্পদ" : "Total Current Assets"}
             </span>
             <p className="text-2xl font-extrabold text-white mt-1">
-              ৳1,105,500.00
+              {formatMoney(liveKpis.assets.toFixed(2))}
             </p>
             <div className="flex items-center gap-1 mt-2 text-xs text-emerald-400 font-semibold">
               <TrendingUp className="w-3.5 h-3.5" />
@@ -382,7 +411,7 @@ export default function AccountingPage() {
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               {isBn ? "চলতি মাসের অপারেটিং খরচ" : "Monthly OpEx"}
             </span>
-            <p className="text-2xl font-extrabold text-gold-400 mt-1">৳27,400.00</p>
+            <p className="text-2xl font-extrabold text-gold-400 mt-1">{formatMoney(liveKpis.opex.toFixed(2))}</p>
             <p className="text-xs text-slate-400 mt-2 font-medium">Approved vouchers</p>
           </div>
           <div className="w-11 h-11 rounded-xl bg-gold-500/10 border border-gold-500/20 flex items-center justify-center text-gold-400">
@@ -395,7 +424,7 @@ export default function AccountingPage() {
             <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               {isBn ? "ভ্যাট ও ট্যাক্স প্রদেয়" : "VAT & Tax Liability"}
             </span>
-            <p className="text-2xl font-extrabold text-purple-300 mt-1">৳18,400.00</p>
+            <p className="text-2xl font-extrabold text-purple-300 mt-1">{formatMoney(liveKpis.vat.toFixed(2))}</p>
             <p className="text-xs text-slate-400 mt-2 font-medium">NBR 5% Standard Rate</p>
           </div>
           <div className="w-11 h-11 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">

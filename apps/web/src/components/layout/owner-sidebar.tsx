@@ -30,10 +30,16 @@ import { useTranslations } from "@/lib/i18n";
 export function OwnerSidebar() {
   const pathname = usePathname();
   const language = useAuthStore((s) => s.language);
+  const user = useAuthStore((s) => s.user);
   const t = useTranslations(language);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [enabledModules, setEnabledModules] = useState<Record<string, boolean> | null>(null);
 
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem("nexora_enabled_modules");
+      if (raw) setEnabledModules(JSON.parse(raw));
+    } catch {}
     const toggle = () => setMobileOpen((prev) => !prev);
     window.addEventListener("nexora-toggle-mobile-nav", toggle);
     return () => window.removeEventListener("nexora-toggle-mobile-nav", toggle);
@@ -61,8 +67,16 @@ export function OwnerSidebar() {
     { href: "/settings/team", label: t.nav.team, icon: ShieldCheck },
     { href: "/settings/billing", label: "Billing & Plan", icon: CreditCard },
     { href: "/settings", label: t.nav.settings, icon: Settings },
-    { href: "/admin", label: "Super Admin", icon: Shield },
-  ];
+    ...(user?.isSuperAdmin ? [{ href: "/admin", label: "Super Admin", icon: Shield }] : []),
+  ].filter((item) => {
+    if (user?.isSuperAdmin || !enabledModules) return true;
+    if (item.href === "/pos" && enabledModules.pos === false) return false;
+    if ((item.href === "/kds" || item.href === "/bds") && enabledModules.kds === false) return false;
+    if (item.href === "/inventory" && enabledModules.inventory === false) return false;
+    if ((item.href === "/accounting" || item.href === "/reports") && enabledModules.accounting === false) return false;
+    if (item.href === "/ai" && enabledModules.aiAdvisor === false) return false;
+    return true;
+  });
 
   const sidebarContent = (
     <aside className="w-64 h-full flex-shrink-0 bg-navy-900 text-white flex flex-col border-r border-navy-800">

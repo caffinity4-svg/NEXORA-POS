@@ -285,8 +285,13 @@ const INITIAL_PAYMENTS: RentPaymentRecord[] = [
 type ActiveTab = "tenants" | "payments" | "plans";
 
 export default function SuperAdminPage() {
-  const { language, setLanguage } = useAuthStore();
+  const { language, setLanguage, user, isAuthenticated } = useAuthStore();
   const isBn = language === "bn";
+  const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => {
+    setAuthChecked(true);
+  }, []);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("tenants");
   const [tenants, setTenants] = useState<PlatformTenant[]>([]);
@@ -925,6 +930,40 @@ export default function SuperAdminPage() {
 
   const inputCls =
     "w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-navy-600 bg-white dark:bg-navy-900 text-sm text-navy-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-gold-500 shadow-sm";
+
+  if (authChecked && isAuthenticated && user && !user.isSuperAdmin) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-navy-950 p-4">
+        <div className="max-w-md w-full bg-navy-900 border border-red-500/30 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+          <div className="w-12 h-12 rounded-xl bg-red-500/15 text-red-400 flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-extrabold text-white">
+            {isBn ? "শুধুমাত্র সুপার অ্যাডমিনের জন্য সংরক্ষিত" : "Super Admin Access Restricted"}
+          </h2>
+          <p className="text-xs text-slate-400">
+            {isBn
+              ? "এই প্যানেলে প্রবেশ করতে হলে মূল সুপার অ্যাডমিন জিমেইল দিয়ে লগইন করতে হবে।"
+              : "Please sign in with your main Super Admin Gmail account to control outlets and client access."}
+          </p>
+          <div className="flex justify-center gap-2 pt-2">
+            <Link
+              href="/dashboard"
+              className="px-4 py-2 rounded-xl border border-navy-700 text-xs font-bold text-slate-300 hover:text-white"
+            >
+              {isBn ? "ড্যাশবোর্ডে ফিরুন" : "Back to Dashboard"}
+            </Link>
+            <Link
+              href="/login"
+              className="px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 text-xs font-extrabold"
+            >
+              {isBn ? "সুপার অ্যাডমিন লগইন" : "Super Admin Login"}
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50/70 dark:bg-navy-950 p-4 sm:p-6 md:p-8 pb-16">

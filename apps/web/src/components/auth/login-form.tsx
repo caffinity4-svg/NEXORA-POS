@@ -70,6 +70,9 @@ export function LoginForm() {
         roles: ["SUPER_ADMIN"],
       };
       setAuth(superUser, `nexora-super-admin-${Date.now()}`);
+      try {
+        localStorage.removeItem("nexora_enabled_modules");
+      } catch {}
       toast.success("Welcome, NEXORA Super Admin!");
       router.push("/admin");
       return;
@@ -94,6 +97,7 @@ export function LoginForm() {
           status: string;
           nextBillingDate?: string;
           lastPaidDate?: string;
+          modules?: { pos?: boolean; kds?: boolean; inventory?: boolean; accounting?: boolean; aiAdvisor?: boolean };
         }>;
         const matched = tenants.find(
           (t) =>
@@ -126,6 +130,13 @@ export function LoginForm() {
             },
           };
           setAuth(clientUser, `nexora-client-${matched.id}-${Date.now()}`);
+          try {
+            if (matched.modules) {
+              localStorage.setItem("nexora_enabled_modules", JSON.stringify(matched.modules));
+            } else {
+              localStorage.removeItem("nexora_enabled_modules");
+            }
+          } catch {}
           saveBusinessProfile({
             name: matched.name,
             phone: matched.ownerPhone || "",
