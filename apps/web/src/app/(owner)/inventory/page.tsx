@@ -30,6 +30,7 @@ import {
   Check,
   Edit2,
   Download,
+  Printer,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection } from "@/lib/local-store";
@@ -805,6 +806,15 @@ export default function InventoryPage() {
           >
             <Download className="w-4 h-4" />
             <span>{isBn ? "শিট ডাউনলোড" : "Download Sheet"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-3.5 py-2.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-slate-200 font-extrabold text-xs flex items-center gap-1.5 transition-all print:hidden"
+          >
+            <Printer className="w-4 h-4 text-gold-400" />
+            <span>{isBn ? "প্রিন্ট" : "Print"}</span>
           </button>
 
           <button

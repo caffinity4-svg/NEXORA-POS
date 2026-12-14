@@ -22,9 +22,12 @@ import {
   Check,
   X,
   Sparkles,
+  Download,
+  Printer,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection } from "@/lib/local-store";
+import { downloadCsvFile } from "@/lib/recipe-deduction";
 import { formatMoney, cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -362,6 +365,65 @@ export default function AccountingPage() {
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const rows: Array<Array<string | number>> = [
+                ["NEXORA POS - ACCOUNTING & AUDIT LEDGER", new Date().toLocaleDateString()],
+                [],
+                ["SUMMARY KPI"],
+                ["Total Current Assets (BDT)", liveKpis.assets.toFixed(2)],
+                ["Monthly Operating Expenses (BDT)", liveKpis.opex.toFixed(2)],
+                ["VAT & Tax Liability (BDT)", liveKpis.vat.toFixed(2)],
+                [],
+                ["GENERAL JOURNALS (DOUBLE-ENTRY)"],
+                ["Entry #", "Type", "Description", "Status", "Date", "Account", "Debit", "Credit"],
+                ...journals.flatMap((je) =>
+                  je.lines.map((ln) => [
+                    je.entryNumber,
+                    je.type,
+                    je.description,
+                    je.status,
+                    je.postedAt || "-",
+                    `${ln.account.code} - ${ln.account.name}`,
+                    ln.debitAmount,
+                    ln.creditAmount,
+                  ])
+                ),
+                [],
+                ["OPERATING EXPENSES"],
+                ["Date", "Description", "Category", "Method", "Status", "Amount (BDT)"],
+                ...expenses.map((ex) => [
+                  ex.date,
+                  ex.description,
+                  ex.category?.name || "Expense",
+                  ex.paymentMethod,
+                  ex.status,
+                  ex.amount,
+                ]),
+                [],
+                ["CHART OF ACCOUNTS"],
+                ["Code", "Account Name", "Type", "Normal Balance", "Balance (BDT)"],
+                ...accounts.map((a) => [a.code, a.name, a.type, a.normalBalance, a.balance || "0.00"]),
+              ];
+              downloadCsvFile(`nexora-accounting-audit-${new Date().toISOString().split("T")[0]}.csv`, rows);
+              toast.success(isBn ? "অ্যাকাউন্টিং ও অডিট লেজার ডাউনলোড হয়েছে!" : "Accounting & Audit Ledger downloaded!");
+            }}
+            className="px-3.5 py-2.5 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 text-blue-300 font-extrabold text-xs flex items-center gap-1.5 transition-all print:hidden"
+          >
+            <Download className="w-4 h-4" />
+            <span>{isBn ? "ডাউনলোড" : "Download CSV"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-3.5 py-2.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-slate-200 font-extrabold text-xs flex items-center gap-1.5 transition-all print:hidden"
+          >
+            <Printer className="w-4 h-4 text-gold-400" />
+            <span>{isBn ? "প্রিন্ট" : "Print"}</span>
+          </button>
 
           <button
             onClick={() => setIsNewJournalOpen(true)}

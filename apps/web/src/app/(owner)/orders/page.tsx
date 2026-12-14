@@ -24,9 +24,11 @@ import {
   User,
   UtensilsCrossed,
   Trash2,
+  Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { STORAGE_KEYS, loadCollection, saveCollection } from "@/lib/local-store";
+import { downloadCsvFile } from "@/lib/recipe-deduction";
 import { formatMoney, cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 import { ReceiptModal, type ReceiptPayload } from "@/components/pos/receipt-modal";
@@ -257,7 +259,48 @@ export default function OrdersPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              const rows: Array<Array<string | number>> = [
+                ["NEXORA POS - SALES & ORDERS REGISTER", new Date().toLocaleDateString()],
+                [],
+                ["Order Number", "Date/Time", "Type", "Table", "Cashier", "Status", "Items", "Subtotal", "Discount", "VAT", "Total (BDT)", "Paid (BDT)", "Method"],
+                ...filteredOrders.map((o) => [
+                  o.orderNumber,
+                  o.createdAt,
+                  o.type,
+                  o.tableNumber || "-",
+                  o.cashierName || "Cashier",
+                  o.status,
+                  o.items.map((i) => `${i.quantity}x ${i.product.name}`).join("; "),
+                  o.subtotal,
+                  o.discountAmount,
+                  o.taxAmount,
+                  o.total,
+                  o.paidAmount,
+                  o.payments?.map((p) => p.method).join("+") || "CASH",
+                ]),
+              ];
+              downloadCsvFile(`nexora-sales-orders-${new Date().toISOString().split("T")[0]}.csv`, rows);
+              toast.success(isBn ? "সেলস রিপোর্ট ডাউনলোড হয়েছে!" : "Sales register CSV downloaded!");
+            }}
+            className="px-3.5 py-2 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/40 text-blue-300 font-bold text-xs flex items-center gap-1.5 transition-all"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{isBn ? "সেলস ডাউনলোড" : "Download Sales"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="px-3.5 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-slate-200 font-bold text-xs flex items-center gap-1.5 transition-all"
+          >
+            <Printer className="w-3.5 h-3.5 text-gold-400" />
+            <span>{isBn ? "প্রিন্ট" : "Print"}</span>
+          </button>
+
           <span className="text-xs px-3 py-1.5 rounded-xl bg-navy-950/80 text-gold-400 border border-navy-800 font-mono font-bold">
             {filteredOrders.length} Orders Listed
           </span>
