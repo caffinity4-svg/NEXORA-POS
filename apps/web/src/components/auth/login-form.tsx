@@ -14,6 +14,7 @@ import {
   getSubscriptionState,
   saveSubscriptionState,
   getSuperAdmins,
+  logStaffActivity,
 } from "@/lib/local-store";
 
 interface LoginResponse {
@@ -195,6 +196,13 @@ export function LoginForm() {
             roles: [matchedStaff.roleName],
           };
           setAuth(staffUser, `nexora-staff-${matchedStaff.id}-${Date.now()}`);
+          logStaffActivity({
+            actorName: matchedStaff.name,
+            actorEmail: matchedStaff.email,
+            actorRole: matchedStaff.roleName,
+            action: "LOGIN",
+            details: `Signed in as ${matchedStaff.roleName}`,
+          });
           toast.success(`Welcome, ${matchedStaff.name} (${matchedStaff.roleName})!`);
           router.push("/dashboard");
           return;

@@ -28,7 +28,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection } from "@/lib/local-store";
+import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection, logStaffActivity } from "@/lib/local-store";
 import { downloadCsvFile } from "@/lib/recipe-deduction";
 import { formatMoney, cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
@@ -405,6 +405,11 @@ export default function AccountingPage() {
         ? isBn ? "অফলাইনে সেভ হয়েছে — অনলাইন হলেই সিঙ্ক হবে!" : "Saved offline — will auto-sync when online!"
         : isBn ? "খরচ রেকর্ড করা হয়েছে" : "Expense recorded & saved"
     );
+    logStaffActivity({
+      action: "EXPENSE_LOGGED",
+      details: `${expForm.category}: ${newExp.description}`,
+      amount: newExp.amount,
+    });
     setIsNewExpenseOpen(false);
     setExpForm({ description: "", amount: "", category: "Office Cost & Stationery", paymentMethod: "CASH" });
   };

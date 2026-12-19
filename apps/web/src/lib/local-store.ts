@@ -34,6 +34,7 @@ export const STORAGE_KEYS = {
   CASH_DRAWER: "nexora_cash_drawer_config",
   DRAWER_LOGS: "nexora_drawer_logs",
   SUPER_ADMINS: "nexora_super_admins",
+  ACTIVITY_LOGS: "nexora_activity_logs",
 } as const;
 
 export interface StoredOrderItem {
@@ -93,6 +94,7 @@ export function performFullFactoryReset(): void {
     localStorage.setItem(STORAGE_KEYS.ADMIN_PAYMENTS, "[]");
     localStorage.setItem(STORAGE_KEYS.TEAM_USERS, "[]");
     localStorage.setItem(STORAGE_KEYS.DRAWER_LOGS, "[]");
+    localStorage.setItem(STORAGE_KEYS.ACTIVITY_LOGS, "[]");
     localStorage.removeItem(STORAGE_KEYS.TEAM_ROLES);
     localStorage.removeItem(STORAGE_KEYS.CASH_SESSION);
   } catch {}
@@ -292,5 +294,88 @@ export function saveSuperAdmins(list: SuperAdminAccount[]): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEYS.SUPER_ADMINS, JSON.stringify(list));
+  } catch {}
+}
+
+export interface StaffActivityLog {
+  id: string;
+  actorName: string;
+  actorEmail: string;
+  actorRole: string;
+  action: "LOGIN" | "POS_SALE" | "KOT_SENT" | "INVENTORY_ADJUSTMENT" | "BAZAR_REQUISITION" | "EXPENSE_LOGGED" | "ORDER_VOID";
+  details: string;
+  amount?: string | number;
+  timestamp: string;
+  isoTime: string;
+}
+
+export function getStaffActivityLogs(): StaffActivityLog[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.ACTIVITY_LOGS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function logStaffActivity(input: {
+  actorName?: string;
+  actorEmail?: string;
+  actorRole?: string;
+  action: StaffActivityLog["action"];
+  details: string;
+  amount?: string | number;
+}): void {
+  if (typeof window === "undefined") return;
+  try {
+    let actorName = input.actorName;
+    let actorEmail = input.actorEmail;
+    let actorRole = input.actorRole;
+
+    if (!actorName || !actorEmail) {
+      const rawSession = localStorage.getItem("nexora_auth_session");
+      if (rawSession) {
+        const parsed = JSON.parse(rawSession);
+        const u = parsed?.user;
+        if (u) {
+          actorName = actorName || u.name || "Store User";
+          actorEmail = actorEmail || u.email || "user@nexorapos.com";
+          actorRole = actorRole || (Array.isArray(u.roles) && u.roles[0]) || (u.isSuperAdmin ? "SUPER_ADMIN" : "STAFF");
+        }
+      }
+    }
+
+    const entry: StaffActivityLog = {
+      id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      actorName: actorName || "Store Owner",
+      actorEmail: actorEmail || "owner@nexorapos.com",
+      actorRole: actorRole || "OWNER",
+      action: input.action,
+      details: input.details,
+      amount: input.amount,
+      timestamp: new Date().toLocaleString([], {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+      isoTime: new Date().toISOString(),
+    };
+
+    const existing = getStaffActivityLogs();
+    localStorage.setItem(STORAGE_KEYS.ACTIVITY_LOGS, JSON.stringify([entry, ...existing].slice(0, 150)));
+    window.dispatchEvent(new Event("nexora-activity-logged"));
+  } catch {}
+}
+
+export function clearStaffActivityLogs(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.ACTIVITY_LOGS, "[]");
+    window.dispatchEvent(new Event("nexora-activity-logged"));
   } catch {}
 }

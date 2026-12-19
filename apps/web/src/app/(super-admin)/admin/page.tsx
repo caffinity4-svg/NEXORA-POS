@@ -48,6 +48,9 @@ import {
   getSuperAdmins,
   saveSuperAdmins,
   type SuperAdminAccount,
+  getStaffActivityLogs,
+  clearStaffActivityLogs,
+  type StaffActivityLog,
 } from "@/lib/local-store";
 import { api } from "@/lib/api";
 import { cn, formatMoney } from "@/lib/utils";
@@ -300,7 +303,7 @@ const INITIAL_PAYMENTS: RentPaymentRecord[] = [
   },
 ];
 
-type ActiveTab = "tenants" | "payments" | "plans" | "admins";
+type ActiveTab = "tenants" | "payments" | "plans" | "admins" | "activity";
 
 export default function SuperAdminPage() {
   const { language, setLanguage, user, isAuthenticated } = useAuthStore();
@@ -450,7 +453,19 @@ export default function SuperAdminPage() {
     } catch {
       setPayments(isAppFactoryReset() ? [] : INITIAL_PAYMENTS);
     }
+    setActivityLogs(getStaffActivityLogs());
+    const handleActivity = () => setActivityLogs(getStaffActivityLogs());
+    window.addEventListener("nexora-activity-logged", handleActivity);
+    window.addEventListener("storage", handleActivity);
+    return () => {
+      window.removeEventListener("nexora-activity-logged", handleActivity);
+      window.removeEventListener("storage", handleActivity);
+    };
   }, []);
+
+  const [activityLogs, setActivityLogs] = useState<StaffActivityLog[]>([]);
+  const [activityStaffFilter, setActivityStaffFilter] = useState("ALL");
+  const [activityActionFilter, setActivityActionFilter] = useState("ALL");
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedIndustry, setSelectedIndustry] = useState("ALL");
@@ -1274,6 +1289,23 @@ export default function SuperAdminPage() {
             <Shield className="w-4 h-4" />
             <span>{isBn ? `সুপার অ্যাডমিন (${superAdmins.length})` : `Super Admins (${superAdmins.length})`}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActivityLogs(getStaffActivityLogs());
+              setActiveTab("activity");
+            }}
+            className={cn(
+              "px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all",
+              activeTab === "activity"
+                ? "bg-navy-900 dark:bg-gold-500 text-white dark:text-navy-950 shadow"
+                : "text-gray-600 dark:text-navy-300 hover:bg-gray-100 dark:hover:bg-navy-700"
+            )}
+          >
+            <Activity className="w-4 h-4" />
+            <span>{isBn ? `স্টাফ অ্যাক্টিভিটি (${activityLogs.length})` : `Staff Activity (${activityLogs.length})`}</span>
+          </button>
         </div>
 
         {/* ═══════════════════════════════════════════════════════════════════ */}
@@ -1861,6 +1893,173 @@ export default function SuperAdminPage() {
                       </tr>
                     );
                   })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* ═══════════════════════════════════════════════════════════════════ */}
+        {/* TAB 5: STAFF ACTIVITY LOGS (AUDIT TRAIL BY STAFF ID)                */}
+        {/* ═══════════════════════════════════════════════════════════════════ */}
+        {activeTab === "activity" && (
+          <section className="bg-white dark:bg-navy-800 rounded-2xl p-6 shadow-card border border-gray-100 dark:border-navy-700 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-navy-900 dark:text-white flex items-center gap-2">
+                  <Activity className="w-5 h-5 text-gold-500" />
+                  {isBn
+                    ? "স্টাফ অ্যাক্টিভিটি ও অডিট লগ (কার আইডি থেকে কী কাজ হয়েছে)"
+                    : "Staff Activity & Audit Trail (Actions by Staff ID)"}
+                </h2>
+                <p className="text-xs text-gray-500 dark:text-navy-300 mt-1">
+                  {isBn
+                    ? "টিম মেম্বাররা নিজ নিজ আইডি দিয়ে লগইন করে POS সেল, KOT, ইনভেন্টরি ও খরচ এন্ট্রি করলে এখানে লাইভ রেকর্ড দেখা যাবে।"
+                    : "Live audit trail of logins, POS sales, KOT dispatches, inventory adjustments, and expenses recorded per staff member."}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivityLogs(getStaffActivityLogs());
+                    toast.success(isBn ? "অ্যাক্টিভিটি লগ রিফ্রেশ হয়েছে" : "Activity logs refreshed");
+                  }}
+                  className="px-3 py-2 rounded-xl border border-gray-200 dark:border-navy-600 text-xs font-bold text-gray-700 dark:text-navy-200 hover:bg-gray-100 dark:hover:bg-navy-700"
+                >
+                  {isBn ? "রিফ্রেশ" : "Refresh"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!window.confirm(isBn ? "সব স্টাফ অ্যাক্টিভিটি লগ মুছে ফেলতে চান?" : "Clear all staff activity logs?")) return;
+                    clearStaffActivityLogs();
+                    setActivityLogs([]);
+                    toast.success(isBn ? "অ্যাক্টিভিটি লগ মুছে ফেলা হয়েছে" : "Activity logs cleared");
+                  }}
+                  className="px-3 py-2 rounded-xl bg-red-500/10 text-red-600 hover:bg-red-500 hover:text-white text-xs font-bold transition-all"
+                >
+                  {isBn ? "লগ ক্লিয়ার করুন" : "Clear Logs"}
+                </button>
+              </div>
+            </div>
+
+            {/* Filters */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-gray-500 dark:text-navy-300 uppercase mb-1">
+                  {isBn ? "স্টাফ আইডি / ইমেইল ফিল্টার" : "Filter by Staff ID / Email"}
+                </label>
+                <select
+                  value={activityStaffFilter}
+                  onChange={(e) => setActivityStaffFilter(e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="ALL">{isBn ? "সকল স্টাফ" : "All Staff Members"}</option>
+                  {Array.from(new Set(activityLogs.map((l) => l.actorEmail))).map((email) => {
+                    const match = activityLogs.find((l) => l.actorEmail === email);
+                    return (
+                      <option key={email} value={email}>
+                        {match?.actorName || email} ({email})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-gray-500 dark:text-navy-300 uppercase mb-1">
+                  {isBn ? "অ্যাকশনের ধরন" : "Filter by Action Type"}
+                </label>
+                <select
+                  value={activityActionFilter}
+                  onChange={(e) => setActivityActionFilter(e.target.value)}
+                  className={inputCls}
+                >
+                  <option value="ALL">{isBn ? "সকল অ্যাকশন" : "All Actions"}</option>
+                  <option value="LOGIN">LOGIN</option>
+                  <option value="POS_SALE">POS_SALE</option>
+                  <option value="KOT_SENT">KOT_SENT</option>
+                  <option value="INVENTORY_ADJUSTMENT">INVENTORY_ADJUSTMENT</option>
+                  <option value="EXPENSE_LOGGED">EXPENSE_LOGGED</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Table */}
+            <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-navy-700">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-gray-50 dark:bg-navy-900/60 text-[11px] font-bold text-gray-500 dark:text-navy-300 uppercase tracking-wider border-b border-gray-100 dark:border-navy-700">
+                    <th className="py-3 px-4">{isBn ? "সময়" : "Time"}</th>
+                    <th className="py-3 px-4">{isBn ? "স্টাফ ও আইডি" : "Staff & Login ID"}</th>
+                    <th className="py-3 px-4">{isBn ? "রোল" : "Role"}</th>
+                    <th className="py-3 px-4">{isBn ? "অ্যাকশন" : "Action"}</th>
+                    <th className="py-3 px-4">{isBn ? "বিস্তারিত" : "Details"}</th>
+                    <th className="py-3 px-4 text-right">{isBn ? "টাকা" : "Amount"}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-navy-700/70 text-xs">
+                  {activityLogs
+                    .filter((l) => (activityStaffFilter === "ALL" ? true : l.actorEmail === activityStaffFilter))
+                    .filter((l) => (activityActionFilter === "ALL" ? true : l.action === activityActionFilter))
+                    .map((log) => (
+                      <tr key={log.id} className="hover:bg-gray-50/70 dark:hover:bg-navy-900/40">
+                        <td className="py-3 px-4 text-gray-500 dark:text-navy-300 whitespace-nowrap">
+                          {log.timestamp}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-navy-900 dark:text-white">{log.actorName}</div>
+                          <div className="text-[11px] text-gray-500 dark:text-navy-300 font-mono">{log.actorEmail}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-navy-900/10 dark:bg-navy-700 text-navy-800 dark:text-navy-200">
+                            {log.actorRole}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={cn(
+                              "px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider",
+                              log.action === "POS_SALE"
+                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                : log.action === "EXPENSE_LOGGED"
+                                ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                : log.action === "INVENTORY_ADJUSTMENT"
+                                ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                                : log.action === "KOT_SENT"
+                                ? "bg-blue-500/15 text-blue-600 dark:text-blue-400"
+                                : "bg-purple-500/15 text-purple-600 dark:text-purple-400"
+                            )}
+                          >
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-gray-700 dark:text-navy-200 max-w-md">
+                          {log.details}
+                        </td>
+                        <td className="py-3 px-4 text-right font-bold text-navy-900 dark:text-white whitespace-nowrap">
+                          {log.amount !== undefined && log.amount !== ""
+                            ? typeof log.amount === "number"
+                              ? `৳${log.amount.toLocaleString()}`
+                              : String(log.amount).startsWith("৳")
+                              ? log.amount
+                              : `৳${log.amount}`
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  {activityLogs
+                    .filter((l) => (activityStaffFilter === "ALL" ? true : l.actorEmail === activityStaffFilter))
+                    .filter((l) => (activityActionFilter === "ALL" ? true : l.action === activityActionFilter))
+                    .length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-gray-400 dark:text-navy-400 text-xs">
+                        {isBn
+                          ? "এখনো কোনো স্টাফ অ্যাক্টিভিটি রেকর্ড হয়নি। স্টাফ আইডি দিয়ে লগইন করে POS, KOT, ইনভেন্টরি বা খরচ এন্ট্রি করলে এখানে দেখা যাবে।"
+                          : "No staff activity recorded yet. Sign in with a staff ID and perform POS, KOT, inventory, or expense actions to see live logs here."}
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

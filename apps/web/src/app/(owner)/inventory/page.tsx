@@ -33,7 +33,7 @@ import {
   Printer,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection } from "@/lib/local-store";
+import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection, logStaffActivity } from "@/lib/local-store";
 import { downloadCsvFile } from "@/lib/recipe-deduction";
 import { formatMoney, generateIdempotencyKey, cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
@@ -527,6 +527,11 @@ export default function InventoryPage() {
       setLocalMovements(updatedMovements);
       saveCollection(STORAGE_KEYS.INVENTORY_MOVEMENTS, updatedMovements);
       window.dispatchEvent(new Event("nexora-inventory-updated"));
+    logStaffActivity({
+      action: "INVENTORY_ADJUSTMENT",
+      details: `${adjForm.type}: ${resolvedItemName} (${Number(signedQty) > 0 ? `+${signedQty}` : signedQty} ${adjForm.unit || "pcs"})`,
+      amount: resolvedCost || undefined,
+    });
       toast.success(isBn ? "স্টক এন্ট্রি আপডেট হয়েছে!" : "Movement entry updated!");
       setEditingMovement(null);
       setAdjForm({
@@ -617,6 +622,11 @@ export default function InventoryPage() {
         : isBn ? "স্টক সমন্বয় ও ইনভয়েস রেকর্ড করা হয়েছে" : "Stock adjustment posted to audit ledger"
     );
     window.dispatchEvent(new Event("nexora-inventory-updated"));
+    logStaffActivity({
+      action: "INVENTORY_ADJUSTMENT",
+      details: `${adjForm.type}: ${resolvedItemName} (${Number(signedQty) > 0 ? `+${signedQty}` : signedQty} ${adjForm.unit || "pcs"})`,
+      amount: resolvedCost || undefined,
+    });
     setAdjForm({
       warehouseId: "",
       productId: "",

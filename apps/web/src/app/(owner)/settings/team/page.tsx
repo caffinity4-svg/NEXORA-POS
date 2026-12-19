@@ -12,6 +12,8 @@ import {
   Copy,
   ArrowLeft,
   Lock,
+  Edit2,
+  Trash2,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { api } from "@/lib/api";
@@ -191,6 +193,7 @@ export default function TeamAndRolesPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedRoleFilter, setSelectedRoleFilter] = useState("ALL");
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<StaffUser | null>(null);
 
   const [staffForm, setStaffForm] = useState({
     name: "",
@@ -260,6 +263,33 @@ export default function TeamAndRolesPage() {
       toast.success(`Staff member "${newStaff.name}" added to roster`);
     },
   });
+
+  const openEditStaff = (u: StaffUser) => {
+    setEditingStaff(u);
+    setStaffForm({
+      name: u.name,
+      email: u.email,
+      password: u.password || "Password@123",
+      phone: u.phone || "",
+      roleName: u.roleName,
+      branchName: u.branchName,
+    });
+    setShowInviteModal(true);
+  };
+
+  const handleDeleteStaff = (u: StaffUser) => {
+    updateUsers((prev) => prev.filter((x) => x.id !== u.id));
+    toast.success(`Removed "${u.name}" from team roster`);
+  };
+
+  const handleDeleteRole = (r: RoleItem) => {
+    if (r.isSystem) {
+      toast.error("System roles cannot be deleted");
+      return;
+    }
+    updateRoles((prev) => prev.filter((x) => x.id !== r.id));
+    toast.success(`Deleted role "${r.name}"`);
+  };
 
   const handleToggleStatus = (userId: string) => {
     updateUsers((prev) =>
@@ -343,7 +373,18 @@ export default function TeamAndRolesPage() {
         </div>
 
         <button
-          onClick={() => setShowInviteModal(true)}
+          onClick={() => {
+            setEditingStaff(null);
+            setStaffForm({
+              name: "",
+              email: "",
+              password: "Password@123",
+              phone: "",
+              roleName: "Senior Cashier",
+              branchName: "Banani Flagship Lounge",
+            });
+            setShowInviteModal(true);
+          }}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold text-xs shadow-md transition-all"
         >
           <UserPlus className="w-4 h-4" />
@@ -458,6 +499,22 @@ export default function TeamAndRolesPage() {
                       </button>
                       <button
                         type="button"
+                        onClick={() => openEditStaff(u)}
+                        className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-500/10 transition-all"
+                        title="Edit Staff"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteStaff(u)}
+                        className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-all"
+                        title="Delete Staff"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleToggleStatus(u.id)}
                         className={cn(
                           "text-xs font-bold px-2.5 py-1 rounded-lg transition-all",
@@ -499,10 +556,19 @@ export default function TeamAndRolesPage() {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <h3 className="font-bold text-sm text-navy-900 dark:text-white">{r.name}</h3>
-                  {r.isSystem && (
+                  {r.isSystem ? (
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gold-500/10 text-gold-600 border border-gold-500/30">
                       System
                     </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRole(r)}
+                      className="p-1 rounded-lg text-red-500 hover:bg-red-500/10 transition-all"
+                      title="Delete Custom Role"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   )}
                 </div>
                 <p className="text-xs text-gray-500 dark:text-navy-400 leading-relaxed">
@@ -601,7 +667,7 @@ export default function TeamAndRolesPage() {
             <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-navy-700">
               <h3 className="font-bold text-base text-navy-900 dark:text-white flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-gold-500" />
-                Add New Staff Member
+                {editingStaff ? "Edit Staff Member" : "Add New Staff Member"}
               </h3>
               <button
                 type="button"
@@ -615,6 +681,27 @@ export default function TeamAndRolesPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (editingStaff) {
+                  updateUsers((prev) =>
+                    prev.map((u) =>
+                      u.id === editingStaff.id
+                        ? {
+                            ...u,
+                            name: staffForm.name.trim(),
+                            email: staffForm.email.trim(),
+                            phone: staffForm.phone.trim(),
+                            roleName: staffForm.roleName,
+                            branchName: staffForm.branchName,
+                            password: staffForm.password || u.password,
+                          }
+                        : u
+                    )
+                  );
+                  toast.success(`Updated staff member ${staffForm.name}`);
+                  setEditingStaff(null);
+                  setShowInviteModal(false);
+                  return;
+                }
                 createStaffMutation.mutate(staffForm);
               }}
               className="space-y-3.5"
@@ -721,7 +808,11 @@ export default function TeamAndRolesPage() {
                   disabled={createStaffMutation.isPending}
                   className="px-5 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold text-xs shadow-md transition-all"
                 >
-                  {createStaffMutation.isPending ? "Inviting..." : "Confirm & Invite"}
+                  {editingStaff
+                    ? "Save Changes"
+                    : createStaffMutation.isPending
+                    ? "Inviting..."
+                    : "Confirm & Invite"}
                 </button>
               </div>
             </form>

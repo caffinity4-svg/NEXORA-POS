@@ -42,7 +42,7 @@ import { usePosStore } from "@/stores/pos-store";
 import { useSyncStore } from "@/stores/sync-store";
 import { useAuthStore } from "@/stores/auth-store";
 import { getNextOfflineTransactionId } from "@/lib/offline-db";
-import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection, appendOrderToStore, getBusinessProfile, type StoredOrder } from "@/lib/local-store";
+import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection, appendOrderToStore, getBusinessProfile, logStaffActivity, type StoredOrder } from "@/lib/local-store";
 import { kickCashDrawer } from "@/lib/cash-drawer";
 import { deductRecipeInventoryOnSale } from "@/lib/recipe-deduction";
 import { ReceiptModal, type ReceiptPayload } from "@/components/pos/receipt-modal";
@@ -740,6 +740,10 @@ export default function PosTerminalPage() {
     // Dispatch to Kitchen Stations (KDS / BDS)
     const dispatches = dispatchKotToKitchens(kotPayload, false);
     const stationList = dispatches.map((d) => d.station.label).join(", ");
+    logStaffActivity({
+      action: "KOT_SENT",
+      details: `Sent KOT ${kotNo} (${tableTitle}) → ${stationList}`,
+    });
 
     // Audio & Toast
     if (soundEnabled) playChirpTone("success");
@@ -869,6 +873,11 @@ export default function PosTerminalPage() {
         ],
       };
       appendOrderToStore(storedOrder);
+      logStaffActivity({
+        action: "POS_SALE",
+        details: `Order #${orderNo} (${targetOrderType}) • ${targetItems.length} items via ${paymentMethod}`,
+        amount: targetTotal,
+      });
 
       try {
         await queueOfflineOrder({
