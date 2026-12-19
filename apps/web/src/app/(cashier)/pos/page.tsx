@@ -413,6 +413,7 @@ export default function PosTerminalPage() {
   const [search, setSearch] = useState("");
   const [selectedCat, setSelectedCat] = useState<string>("ALL");
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [mobileView, setMobileView] = useState<"menu" | "cart">("menu");
 
   // Modals & Panels
   const [showCheckout, setShowCheckout] = useState(false);
@@ -985,9 +986,46 @@ export default function PosTerminalPage() {
   };
 
   return (
-    <div className="h-full flex flex-col lg:flex-row bg-navy-950 text-white select-none overflow-hidden font-sans">
+    <div className="flex-1 min-h-0 flex flex-col lg:flex-row bg-navy-950 text-white select-none lg:overflow-hidden font-sans">
+      {/* Mobile View Switcher (Menu vs Cart/Checkout) */}
+      <div className="lg:hidden sticky top-0 z-30 flex items-center gap-2 p-2.5 bg-navy-900 border-b border-navy-800">
+        <button
+          type="button"
+          onClick={() => setMobileView("menu")}
+          className={cn(
+            "flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5",
+            mobileView === "menu"
+              ? "bg-gold-500 text-navy-950 shadow"
+              : "bg-navy-800 text-slate-300"
+          )}
+        >
+          <UtensilsCrossed className="w-3.5 h-3.5" />
+          <span>{isBn ? "মেনু ও আইটেম" : "Menu & Items"}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileView("cart")}
+          className={cn(
+            "flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5",
+            mobileView === "cart"
+              ? "bg-emerald-500 text-navy-950 shadow"
+              : "bg-navy-800 text-slate-300"
+          )}
+        >
+          <ShoppingBag className="w-3.5 h-3.5" />
+          <span>
+            {isBn ? "অর্ডার / বিল" : "Order & Pay"} ({items.length}) • ৳{totals.total}
+          </span>
+        </button>
+      </div>
+
       {/* LEFT: Catalog, Search, Categories */}
-      <div className="flex-1 flex flex-col overflow-hidden p-3 md:p-4 gap-3 bg-navy-950">
+      <div
+        className={cn(
+          "flex-1 min-w-0 flex-col lg:overflow-hidden p-3 md:p-4 gap-3 bg-navy-950",
+          mobileView === "menu" ? "flex" : "hidden lg:flex"
+        )}
+      >
         {/* Top Command Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 bg-navy-900/90 backdrop-blur-md p-3 rounded-2xl border border-navy-700/80 shadow-xl">
           <div className="flex items-center gap-2">
@@ -1247,7 +1285,12 @@ export default function PosTerminalPage() {
       </div>
 
       {/* RIGHT: Active Order Cockpit */}
-      <aside className="w-full lg:w-[420px] bg-navy-900 border-t lg:border-t-0 lg:border-l border-navy-700/80 flex flex-col shadow-2xl">
+      <aside
+        className={cn(
+          "w-full lg:w-[420px] flex-1 lg:flex-initial bg-navy-900 border-t lg:border-t-0 lg:border-l border-navy-700/80 flex-col shadow-2xl",
+          mobileView === "cart" ? "flex" : "hidden lg:flex"
+        )}
+      >
         {/* Cart Header */}
         <div className="px-5 py-3.5 border-b border-navy-800 bg-navy-950/60 flex items-center justify-between">
           <div>
