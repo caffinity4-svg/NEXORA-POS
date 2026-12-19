@@ -5,9 +5,11 @@ import { ThemeProvider } from "next-themes";
 import { Toaster } from "react-hot-toast";
 import { useState, useEffect } from "react";
 import { useSyncStore } from "@/stores/sync-store";
+import { useAuthStore } from "@/stores/auth-store";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
+    useAuthStore.getState().hydrateAuth();
     useSyncStore.getState().initNetworkListeners();
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});

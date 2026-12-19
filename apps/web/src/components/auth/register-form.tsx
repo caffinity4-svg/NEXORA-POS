@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { RegisterTenantSchema } from "@nexora/validators";
 import { api } from "@/lib/api";
+import { STORAGE_KEYS, loadCollection, saveCollection } from "@/lib/local-store";
 import { cn } from "@/lib/utils";
 
 const INDUSTRIES = [
@@ -42,8 +43,60 @@ export function RegisterForm() {
       toast.success("Business account created! Please sign in.");
       router.push("/login");
     },
-    onError: (err: { response?: { data?: { error?: { message?: string } } } }) => {
-      toast.error(err.response?.data?.error?.message ?? "Registration failed. Please check your details.");
+    onError: () => {
+      // Standalone / Vercel mode: provision tenant locally so the user can immediately sign in
+      const cleanEmail = form.email.trim().toLowerCase();
+      const slug = form.businessName
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || `biz-${Date.now()}`;
+      const existing = loadCollection<any>(STORAGE_KEYS.ADMIN_TENANTS, []);
+      if (existing.some((t) => t.ownerEmail?.toLowerCase() === cleanEmail || t.loginUserId?.toLowerCase() === cleanEmail)) {
+        toast.error("An account with this email already exists. Please sign in.");
+        router.push("/login");
+        return;
+      }
+      const todayStr = new Date().toISOString().split("T")[0];
+      const nextMonthStr = new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0];
+      const newTenant = {
+        id: `t-${Date.now()}`,
+        name: form.businessName.trim(),
+        slug,
+        ownerName: form.ownerName.trim(),
+        ownerPhone: form.phone.trim() || "+880 1700-000000",
+        ownerEmail: cleanEmail,
+        loginUserId: cleanEmail,
+        loginPassword: form.password.trim(),
+        industryMode: form.industryMode,
+        planId: "plan-pro",
+        planName: "Pro Business",
+        monthlyFee: 1000,
+        status: "TRIAL",
+        rentStatus: "PAID",
+        nextBillingDate: nextMonthStr,
+        lastPaidDate: todayStr,
+        branches: 1,
+        users: 5,
+        joinedDate: todayStr,
+        modules: {
+          pos: true,
+          kds: true,
+          tables: true,
+          orders: true,
+          products: true,
+          inventory: true,
+          customers: true,
+          employees: true,
+          accounting: true,
+          reports: true,
+          aiAdvisor: true,
+          settings: true,
+        },
+      };
+      saveCollection(STORAGE_KEYS.ADMIN_TENANTS, [newTenant, ...existing]);
+      toast.success("Business account created! You can now sign in.");
+      router.push("/login");
     },
   });
 

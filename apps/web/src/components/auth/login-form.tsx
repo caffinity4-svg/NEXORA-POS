@@ -47,7 +47,7 @@ export function LoginForm() {
     setErrors({});
 
     const identifier = form.email.trim().toLowerCase();
-    const pwd = form.password;
+    const pwd = form.password.trim();
 
     if (!identifier) {
       setErrors({ email: "User ID or email is required" });
@@ -61,7 +61,7 @@ export function LoginForm() {
     // Super Admin login (supports all Super Admin Gmails/passwords managed in /admin)
     const superAdmins = getSuperAdmins();
     const matchedAdmin = superAdmins.find(
-      (sa) => sa.email.trim().toLowerCase() === identifier && sa.password === pwd
+      (sa) => sa.email.trim().toLowerCase() === identifier && sa.password.trim() === pwd
     );
     if (matchedAdmin) {
       const superUser: UserProfile = {
@@ -104,10 +104,10 @@ export function LoginForm() {
         }>;
         const matched = tenants.find(
           (t) =>
-            (t.loginUserId?.toLowerCase() === identifier ||
-              t.ownerEmail?.toLowerCase() === identifier ||
-              t.slug?.toLowerCase() === identifier) &&
-            t.loginPassword === pwd
+            (t.loginUserId?.trim().toLowerCase() === identifier ||
+              t.ownerEmail?.trim().toLowerCase() === identifier ||
+              t.slug?.trim().toLowerCase() === identifier) &&
+            t.loginPassword?.trim() === pwd
         );
         if (matched) {
           if (matched.status === "SUSPENDED") {
@@ -179,7 +179,7 @@ export function LoginForm() {
           password?: string;
         }>;
         const matchedStaff = staffList.find(
-          (u) => u.email?.toLowerCase() === identifier && u.password === pwd
+          (u) => u.email?.trim().toLowerCase() === identifier && u.password?.trim() === pwd
         );
         if (matchedStaff) {
           if (matchedStaff.status === "SUSPENDED") {
