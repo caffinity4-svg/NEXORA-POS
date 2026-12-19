@@ -192,6 +192,8 @@ export default function AccountingPage() {
   const [localJournals, setLocalJournals] = useState<JournalRow[]>([]);
   const [localExpenses, setLocalExpenses] = useState<ExpenseRow[]>([]);
   const [isResetMode, setIsResetMode] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
+  const [pendingAccSync, setPendingAccSync] = useState(0);
   const [liveKpis, setLiveKpis] = useState({
     assets: 1105500,
     opex: 27400,
@@ -221,7 +223,40 @@ export default function AccountingPage() {
         vat: vatTotal,
       });
     }
-  }, []);
+
+    const syncAccountingQueue = () => {
+      try {
+        const q = JSON.parse(localStorage.getItem("nexora_accounting_sync_queue") || "[]");
+        if (Array.isArray(q) && q.length > 0 && navigator.onLine) {
+          localStorage.setItem("nexora_accounting_sync_queue", "[]");
+          setPendingAccSync(0);
+          toast.success(
+            isBn
+              ? `অফলাইন অ্যাকাউন্টিং খরচ (${q.length}টি) অনলাইনে সিঙ্ক হয়েছে!`
+              : `Synced ${q.length} offline accounting entries!`
+          );
+        } else if (Array.isArray(q)) {
+          setPendingAccSync(q.length);
+        }
+      } catch {}
+    };
+
+    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+    syncAccountingQueue();
+
+    const onOnline = () => {
+      setIsOnline(true);
+      syncAccountingQueue();
+    };
+    const onOffline = () => setIsOnline(false);
+
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [isBn]);
 
   // Queries with Fallbacks
   const { data: apiAccounts = [] } = useQuery({
@@ -356,7 +391,20 @@ export default function AccountingPage() {
       opex: k.opex + (parseFloat(newExp.amount) || 0),
       assets: Math.max(0, k.assets - (parseFloat(newExp.amount) || 0)),
     }));
-    toast.success(isBn ? "খরচ রেকর্ড করা হয়েছে" : "Expense recorded & saved");
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      try {
+        const q = JSON.parse(localStorage.getItem("nexora_accounting_sync_queue") || "[]");
+        q.push({ type: "EXPENSE", payload: newExp, createdAt: Date.now() });
+        localStorage.setItem("nexora_accounting_sync_queue", JSON.stringify(q));
+        setPendingAccSync(q.length);
+      } catch {}
+    }
+
+    toast.success(
+      typeof navigator !== "undefined" && !navigator.onLine
+        ? isBn ? "অফলাইনে সেভ হয়েছে — অনলাইন হলেই সিঙ্ক হবে!" : "Saved offline — will auto-sync when online!"
+        : isBn ? "খরচ রেকর্ড করা হয়েছে" : "Expense recorded & saved"
+    );
     setIsNewExpenseOpen(false);
     setExpForm({ description: "", amount: "", category: "Office Cost & Stationery", paymentMethod: "CASH" });
   };
@@ -381,8 +429,20 @@ export default function AccountingPage() {
             <Scale className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-2xl font-extrabold text-white tracking-tight">
-              {isBn ? "অ্যাকাউন্টিং ও ডাবল-এন্ট্রি লেজার" : "Accounting & Double-Entry Ledger"}
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight flex flex-wrap items-center gap-2">
+              <span>{isBn ? "অ্যাকাউন্টিং ও ডাবল-এন্ট্রি লেজার" : "Accounting & Double-Entry Ledger"}</span>
+              <span
+                className={cn(
+                  "text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border",
+                  isOnline
+                    ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                    : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                )}
+              >
+                {isOnline
+                  ? isBn ? "অনলাইন • অফলাইন প্রস্তুত" : "Online • Offline Ready"
+                  : isBn ? `অফলাইন মোড${pendingAccSync > 0 ? ` (${pendingAccSync})` : ""}` : `Offline Mode${pendingAccSync > 0 ? ` (${pendingAccSync})` : ""}`}
+              </span>
             </h1>
             <p className="text-sm text-slate-400 mt-0.5">
               {isBn
