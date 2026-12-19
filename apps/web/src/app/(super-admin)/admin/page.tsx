@@ -2986,12 +2986,15 @@ export default function SuperAdminPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const loginUrl = `${typeof window !== "undefined" ? window.location.origin : "http://localhost:3000"}/login`;
+                    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+                    const payload = { type: "tenant", record: credentialsTarget };
+                    const token = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+                    const loginUrl = `${origin}/login?provision=${encodeURIComponent(token)}`;
                     const uid = credentialsTarget.loginUserId || credentialsTarget.ownerEmail;
                     const pwd = credentialsTarget.loginPassword || "";
                     const text = `NEXORA POS Access (${credentialsTarget.name})\nLogin URL: ${loginUrl}\nUser ID: ${uid}\nPassword: ${pwd}\nPlan: ${credentialsTarget.planName}`;
                     navigator.clipboard.writeText(text);
-                    toast.success(isBn ? "সম্পূর্ণ লগইন তথ্য কপি হয়েছে!" : "Full credentials copied to clipboard!");
+                    toast.success(isBn ? "সম্পূর্ণ লগইন তথ্য ও লিংক কপি হয়েছে!" : "Full credentials & sync link copied!");
                   }}
                   className="px-4 py-2 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold text-xs shadow flex items-center gap-1.5"
                 >

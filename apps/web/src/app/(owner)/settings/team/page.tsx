@@ -225,6 +225,18 @@ export default function TeamAndRolesPage() {
       return data;
     },
     onSuccess: () => {
+      const newStaff: StaffUser = {
+        id: `u-${Date.now()}`,
+        name: staffForm.name,
+        email: staffForm.email,
+        phone: staffForm.phone || "+880 1710-000000",
+        status: "ACTIVE",
+        roleName: staffForm.roleName,
+        branchName: staffForm.branchName,
+        lastLogin: "Never",
+        password: staffForm.password,
+      };
+      updateUsers((prev) => [newStaff, ...prev]);
       toast.success("Staff member invited successfully");
       setShowInviteModal(false);
       setStaffForm({
@@ -487,10 +499,15 @@ export default function TeamAndRolesPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard?.writeText(
-                            `https://nexorapos.com/login?invite=${u.id}`
+                          const origin =
+                            typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+                          const token = btoa(
+                            unescape(encodeURIComponent(JSON.stringify({ type: "staff", record: u })))
                           );
-                          toast.success("Invite link copied to clipboard");
+                          navigator.clipboard?.writeText(
+                            `${origin}/login?provision=${encodeURIComponent(token)}`
+                          );
+                          toast.success("Direct Login & Device Sync Link copied!");
                         }}
                         className="p-1.5 rounded-lg text-gray-400 hover:text-gold-500 hover:bg-gold-500/10 transition-all"
                         title="Copy Login Link"

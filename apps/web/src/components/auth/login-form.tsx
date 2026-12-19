@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import toast from "react-hot-toast";
@@ -28,6 +28,44 @@ export function LoginForm() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get("provision");
+      if (!raw) return;
+      const json = decodeURIComponent(escape(atob(raw)));
+      const payload = JSON.parse(json) as {
+        type: "tenant" | "staff";
+        record: Record<string, any>;
+      };
+      if (payload?.type === "tenant" && payload.record?.id) {
+        const existingRaw = localStorage.getItem(STORAGE_KEYS.ADMIN_TENANTS);
+        const list = existingRaw ? (JSON.parse(existingRaw) as any[]) : [];
+        const idx = list.findIndex((t) => t.id === payload.record.id);
+        if (idx >= 0) list[idx] = { ...list[idx], ...payload.record };
+        else list.unshift(payload.record);
+        localStorage.setItem(STORAGE_KEYS.ADMIN_TENANTS, JSON.stringify(list));
+        setForm((f) => ({
+          ...f,
+          email: payload.record.loginUserId || payload.record.ownerEmail || "",
+        }));
+        toast.success("Account synced to this device! Enter your password to sign in.");
+      } else if (payload?.type === "staff" && payload.record?.id) {
+        const existingRaw = localStorage.getItem(STORAGE_KEYS.TEAM_USERS);
+        const list = existingRaw ? (JSON.parse(existingRaw) as any[]) : [];
+        const idx = list.findIndex((u) => u.id === payload.record.id);
+        if (idx >= 0) list[idx] = { ...list[idx], ...payload.record };
+        else list.unshift(payload.record);
+        localStorage.setItem(STORAGE_KEYS.TEAM_USERS, JSON.stringify(list));
+        setForm((f) => ({ ...f, email: payload.record.email || "" }));
+        toast.success("Staff access synced to this device! Enter your password to sign in.");
+      }
+    } catch {
+      // Ignore malformed provision query
+    }
+  }, []);
+
   const mutation = useMutation({
     mutationFn: async (data: typeof form) => {
       const { data: res } = await api.post<LoginResponse>("/api/v1/auth/login", data);
@@ -39,7 +77,9 @@ export function LoginForm() {
       router.push("/dashboard");
     },
     onError: () => {
-      toast.error("Invalid email or password");
+      toast.error(
+        "Invalid User ID/password, or account was created on another browser. Use the Access Link from Super Admin / Team."
+      );
     },
   });
 
@@ -61,10 +101,16 @@ export function LoginForm() {
 
     // Super Admin login (supports all Super Admin Gmails/passwords managed in /admin)
     const superAdmins = getSuperAdmins();
-    const matchedAdmin = superAdmins.find(
-      (sa) => sa.email.trim().toLowerCase() === identifier && sa.password.trim() === pwd
+    const matchedAdminById = superAdmins.find(
+      (sa) => sa.email.trim().toLowerCase() === identifier
     );
-    if (matchedAdmin) {
+    if (matchedAdminById) {
+      if (matchedAdminById.password.trim() !== pwd) {
+        setErrors({ password: "Incorrect password for Super Admin account" });
+        toast.error("Incorrect password for Super Admin account");
+        return;
+      }
+      const matchedAdmin = matchedAdminById;
       const superUser: UserProfile = {
         id: matchedAdmin.id,
         email: matchedAdmin.email,
@@ -103,14 +149,19 @@ export function LoginForm() {
           lastPaidDate?: string;
           modules?: { pos?: boolean; kds?: boolean; inventory?: boolean; accounting?: boolean; aiAdvisor?: boolean };
         }>;
-        const matched = tenants.find(
+        const matchedById = tenants.find(
           (t) =>
-            (t.loginUserId?.trim().toLowerCase() === identifier ||
-              t.ownerEmail?.trim().toLowerCase() === identifier ||
-              t.slug?.trim().toLowerCase() === identifier) &&
-            t.loginPassword?.trim() === pwd
+            t.loginUserId?.trim().toLowerCase() === identifier ||
+            t.ownerEmail?.trim().toLowerCase() === identifier ||
+            t.slug?.trim().toLowerCase() === identifier
         );
-        if (matched) {
+        if (matchedById) {
+          if ((matchedById.loginPassword || "").trim() !== pwd) {
+            setErrors({ password: "Incorrect password for this User ID" });
+            toast.error("Incorrect password for this User ID");
+            return;
+          }
+          const matched = matchedById;
           if (matched.status === "SUSPENDED") {
             toast.error("Account suspended. Please contact platform administrator.");
             return;
@@ -179,10 +230,16 @@ export function LoginForm() {
           roleName: string;
           password?: string;
         }>;
-        const matchedStaff = staffList.find(
-          (u) => u.email?.trim().toLowerCase() === identifier && u.password?.trim() === pwd
+        const matchedStaffById = staffList.find(
+          (u) => u.email?.trim().toLowerCase() === identifier
         );
-        if (matchedStaff) {
+        if (matchedStaffById) {
+          if ((matchedStaffById.password || "").trim() !== pwd) {
+            setErrors({ password: "Incorrect password for this Staff ID" });
+            toast.error("Incorrect password for this Staff ID");
+            return;
+          }
+          const matchedStaff = matchedStaffById;
           if (matchedStaff.status === "SUSPENDED") {
             toast.error("Staff account suspended. Contact your store owner.");
             return;
