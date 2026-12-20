@@ -203,12 +203,17 @@ export default function ProductsPage() {
 
   // Load from and persist to localStorage
   useEffect(() => {
-    setProductsList(loadCollection<ProductItem>(STORAGE_KEYS.PRODUCTS, DEMO_PRODUCTS));
-    const savedCats = loadCollection<CategoryItem>(STORAGE_KEYS.CATEGORIES, DEMO_CATEGORIES);
-    if (savedCats.length > 0) {
-      setCategoriesList(savedCats);
-    }
-    setInventoryRawItems(loadCollection<any>(STORAGE_KEYS.INVENTORY, []));
+    const reloadCatalog = () => {
+      setProductsList(loadCollection<ProductItem>(STORAGE_KEYS.PRODUCTS, DEMO_PRODUCTS));
+      const savedCats = loadCollection<CategoryItem>(STORAGE_KEYS.CATEGORIES, DEMO_CATEGORIES);
+      if (savedCats.length > 0) {
+        setCategoriesList(savedCats);
+      }
+      setInventoryRawItems(loadCollection<any>(STORAGE_KEYS.INVENTORY, []));
+    };
+    reloadCatalog();
+    window.addEventListener("nexora-live-sync", reloadCatalog);
+    return () => window.removeEventListener("nexora-live-sync", reloadCatalog);
   }, []);
 
   const saveProducts = (updated: ProductItem[]) => {

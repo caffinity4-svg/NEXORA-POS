@@ -36,13 +36,20 @@ export function OwnerSidebar() {
   const [enabledModules, setEnabledModules] = useState<Record<string, boolean> | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("nexora_enabled_modules");
-      if (raw) setEnabledModules(JSON.parse(raw));
-    } catch {}
+    const loadModules = () => {
+      try {
+        const raw = localStorage.getItem("nexora_enabled_modules");
+        setEnabledModules(raw ? JSON.parse(raw) : null);
+      } catch {}
+    };
+    loadModules();
     const toggle = () => setMobileOpen((prev) => !prev);
     window.addEventListener("nexora-toggle-mobile-nav", toggle);
-    return () => window.removeEventListener("nexora-toggle-mobile-nav", toggle);
+    window.addEventListener("nexora-live-sync", loadModules);
+    return () => {
+      window.removeEventListener("nexora-toggle-mobile-nav", toggle);
+      window.removeEventListener("nexora-live-sync", loadModules);
+    };
   }, []);
 
   useEffect(() => {

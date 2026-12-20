@@ -6,6 +6,7 @@ import { Toaster } from "react-hot-toast";
 import { useState, useEffect } from "react";
 import { useSyncStore } from "@/stores/sync-store";
 import { useAuthStore } from "@/stores/auth-store";
+import { LiveSyncBridge } from "@/components/live-sync-bridge";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -33,6 +34,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
+        <LiveSyncBridge />
         {children}
         <Toaster
           position="top-right"

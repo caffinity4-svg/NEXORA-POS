@@ -3,6 +3,18 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 
+export interface ActiveUserSession {
+  sessionId: string;
+  userName: string;
+  userEmail: string;
+  userRole: string;
+  isSuperAdmin?: boolean;
+  currentPage: string;
+  deviceType: "Mobile" | "Desktop";
+  loginAt: string;
+  lastSeenAt: string;
+}
+
 interface SyncStore {
   tenants: any[];
   staffUsers: any[];
@@ -10,6 +22,7 @@ interface SyncStore {
   superAdmins: any[];
   enabledModules: Record<string, boolean> | null;
   storeData: Record<string, string> | null;
+  activeSessions: ActiveUserSession[];
   updatedAt: string;
 }
 
@@ -22,7 +35,7 @@ function getMemoryStore(): SyncStore {
   try {
     if (fs.existsSync(STORE_FILE)) {
       const raw = fs.readFileSync(STORE_FILE, "utf-8");
-      const parsed = JSON.parse(raw) as SyncStore;
+      const parsed = JSON.parse(raw) as Partial<SyncStore>;
       g.__nexoraSyncStore = {
         tenants: Array.isArray(parsed.tenants) ? parsed.tenants : [],
         staffUsers: Array.isArray(parsed.staffUsers) ? parsed.staffUsers : [],
@@ -30,6 +43,7 @@ function getMemoryStore(): SyncStore {
         superAdmins: Array.isArray(parsed.superAdmins) ? parsed.superAdmins : [],
         enabledModules: parsed.enabledModules ?? null,
         storeData: parsed.storeData ?? null,
+        activeSessions: Array.isArray(parsed.activeSessions) ? parsed.activeSessions : [],
         updatedAt: parsed.updatedAt || new Date().toISOString(),
       };
       return g.__nexoraSyncStore;
@@ -45,6 +59,7 @@ function getMemoryStore(): SyncStore {
     superAdmins: [],
     enabledModules: null,
     storeData: null,
+    activeSessions: [],
     updatedAt: new Date().toISOString(),
   };
   return g.__nexoraSyncStore;
@@ -73,6 +88,10 @@ function mergeById(existing: any[], incoming: any[]): any[] {
 
 export async function GET() {
   const store = getMemoryStore();
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  store.activeSessions = store.activeSessions.filter(
+    (s) => new Date(s.lastSeenAt).getTime() >= cutoff
+  );
   return NextResponse.json({ success: true, data: store });
 }
 
@@ -82,34 +101,63 @@ export async function POST(req: NextRequest) {
       replaceTenants?: boolean;
       replaceStaff?: boolean;
       replaceSuperAdmins?: boolean;
+      heartbeat?: ActiveUserSession;
+      logoutSessionId?: string;
     };
     const store = getMemoryStore();
+    let dataChanged = false;
 
     if (Array.isArray(body.tenants)) {
       store.tenants = body.replaceTenants
         ? body.tenants
         : mergeById(store.tenants, body.tenants);
+      dataChanged = true;
     }
     if (Array.isArray(body.staffUsers)) {
       store.staffUsers = body.replaceStaff
         ? body.staffUsers
         : mergeById(store.staffUsers, body.staffUsers);
+      dataChanged = true;
     }
     if (Array.isArray(body.roles)) {
       store.roles = mergeById(store.roles, body.roles);
+      dataChanged = true;
     }
     if (Array.isArray(body.superAdmins)) {
       store.superAdmins = body.replaceSuperAdmins
         ? body.superAdmins
         : mergeById(store.superAdmins, body.superAdmins);
+      dataChanged = true;
     }
     if (body.enabledModules !== undefined) {
       store.enabledModules = body.enabledModules;
+      dataChanged = true;
     }
     if (body.storeData !== undefined && body.storeData !== null) {
       store.storeData = { ...(store.storeData || {}), ...body.storeData };
+      dataChanged = true;
     }
-    store.updatedAt = new Date().toISOString();
+
+    if (body.heartbeat && body.heartbeat.sessionId) {
+      const hb = body.heartbeat;
+      const idx = store.activeSessions.findIndex((s) => s.sessionId === hb.sessionId);
+      if (idx >= 0) {
+        store.activeSessions[idx] = { ...store.activeSessions[idx], ...hb };
+      } else {
+        store.activeSessions.unshift(hb);
+      }
+      store.activeSessions = store.activeSessions.slice(0, 100);
+    }
+
+    if (body.logoutSessionId) {
+      store.activeSessions = store.activeSessions.filter(
+        (s) => s.sessionId !== body.logoutSessionId
+      );
+    }
+
+    if (dataChanged) {
+      store.updatedAt = new Date().toISOString();
+    }
     persistStore(store);
 
     return NextResponse.json({ success: true, data: store });

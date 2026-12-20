@@ -408,11 +408,21 @@ export default function InventoryPage() {
     };
     const onOffline = () => setIsOnline(false);
 
+    const onLiveSync = () => {
+      const nextReset = isAppFactoryReset();
+      setIsResetMode(nextReset);
+      setLocalStock(loadCollection<StockItemRow>(STORAGE_KEYS.INVENTORY, nextReset ? [] : DEMO_STOCK));
+      setLocalMovements(loadCollection<MovementRow>(STORAGE_KEYS.INVENTORY_MOVEMENTS, nextReset ? [] : DEMO_MOVEMENTS));
+      setRequisitions(loadCollection<BazarRequisitionRow>(STORAGE_KEYS.BAZAR_REQUISITIONS, []));
+    };
+
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener("nexora-live-sync", onLiveSync);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("nexora-live-sync", onLiveSync);
     };
   }, [isBn]);
 
@@ -667,6 +677,11 @@ export default function InventoryPage() {
     const next = [created, ...requisitions];
     setRequisitions(next);
     saveCollection(STORAGE_KEYS.BAZAR_REQUISITIONS, next);
+    logStaffActivity({
+      action: "BAZAR_REQUISITION",
+      details: `${created.itemName} (${created.quantity} ${created.unit}) • ${created.urgency}`,
+      amount: created.estimatedCost ? Number(created.estimatedCost) : undefined,
+    });
     toast.success(isBn ? "বাজার রিকুইজিশন পাঠানো হয়েছে!" : "Bazar requisition submitted!");
     setReqForm({
       itemName: "",

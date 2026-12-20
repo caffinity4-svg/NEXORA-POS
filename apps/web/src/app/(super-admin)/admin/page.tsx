@@ -476,15 +476,47 @@ export default function SuperAdminPage() {
     }
     setActivityLogs(getStaffActivityLogs());
     const handleActivity = () => setActivityLogs(getStaffActivityLogs());
+    const fetchLiveSessions = async () => {
+      try {
+        const res = await fetch("/api/sync-access", { cache: "no-store" });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (Array.isArray(json?.data?.activeSessions)) {
+          setActiveSessions(json.data.activeSessions);
+        }
+        if (json?.data?.storeData) {
+          importStoreSnapshot(json.data.storeData);
+          setActivityLogs(getStaffActivityLogs());
+        }
+      } catch {}
+    };
+    void fetchLiveSessions();
+    const liveTimer = setInterval(fetchLiveSessions, 10000);
     window.addEventListener("nexora-activity-logged", handleActivity);
+    window.addEventListener("nexora-live-sync", handleActivity);
     window.addEventListener("storage", handleActivity);
     return () => {
+      clearInterval(liveTimer);
       window.removeEventListener("nexora-activity-logged", handleActivity);
+      window.removeEventListener("nexora-live-sync", handleActivity);
       window.removeEventListener("storage", handleActivity);
     };
   }, []);
 
   const [activityLogs, setActivityLogs] = useState<StaffActivityLog[]>([]);
+  const [activeSessions, setActiveSessions] = useState<
+    Array<{
+      sessionId: string;
+      userName: string;
+      userEmail: string;
+      userRole: string;
+      isSuperAdmin?: boolean;
+      currentPage: string;
+      deviceType: "Mobile" | "Desktop";
+      loginAt: string;
+      lastSeenAt: string;
+    }>
+  >([]);
   const [activityStaffFilter, setActivityStaffFilter] = useState("ALL");
   const [activityActionFilter, setActivityActionFilter] = useState("ALL");
 
@@ -1325,7 +1357,11 @@ export default function SuperAdminPage() {
             )}
           >
             <Activity className="w-4 h-4" />
-            <span>{isBn ? `স্টাফ অ্যাক্টিভিটি (${activityLogs.length})` : `Staff Activity (${activityLogs.length})`}</span>
+            <span>
+              {isBn
+                ? `লাইভ ইউজার ও অ্যাক্টিভিটি (${activeSessions.filter((s) => Date.now() - new Date(s.lastSeenAt).getTime() < 90000).length} অনলাইন • ${activityLogs.length})`
+                : `Live Users & Activity (${activeSessions.filter((s) => Date.now() - new Date(s.lastSeenAt).getTime() < 90000).length} Online • ${activityLogs.length})`}
+            </span>
           </button>
         </div>
 
@@ -1948,6 +1984,7 @@ export default function SuperAdminPage() {
                       if (res.ok) {
                         const json = await res.json();
                         if (json?.data?.storeData) importStoreSnapshot(json.data.storeData);
+                        if (Array.isArray(json?.data?.activeSessions)) setActiveSessions(json.data.activeSessions);
                       }
                     } catch {}
                     setActivityLogs(getStaffActivityLogs());
@@ -1969,6 +2006,80 @@ export default function SuperAdminPage() {
                 >
                   {isBn ? "লগ ক্লিয়ার করুন" : "Clear Logs"}
                 </button>
+              </div>
+            </div>
+
+            {/* Live Active Users & Usage Status */}
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  {isBn
+                    ? `এখন লগইন করা ও সক্রিয় ইউজার (${activeSessions.filter((s) => Date.now() - new Date(s.lastSeenAt).getTime() < 90000).length} জন অনলাইনে)`
+                    : `Live Logged-in Users & Usage Status (${activeSessions.filter((s) => Date.now() - new Date(s.lastSeenAt).getTime() < 90000).length} Online Now)`}
+                </h3>
+                <span className="text-[11px] text-gray-500 dark:text-navy-300">
+                  {isBn ? `মোট সেশন: ${activeSessions.length}` : `Total Sessions: ${activeSessions.length}`}
+                </span>
+              </div>
+              <div className="overflow-x-auto rounded-lg border border-gray-100 dark:border-navy-700 bg-white dark:bg-navy-900/50">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="text-[10px] font-bold text-gray-500 dark:text-navy-300 uppercase border-b border-gray-100 dark:border-navy-700">
+                      <th className="py-2 px-3">{isBn ? "স্ট্যাটাস" : "Status"}</th>
+                      <th className="py-2 px-3">{isBn ? "ইউজার ও আইডি" : "User & ID"}</th>
+                      <th className="py-2 px-3">{isBn ? "রোল" : "Role"}</th>
+                      <th className="py-2 px-3">{isBn ? "ডিভাইস" : "Device"}</th>
+                      <th className="py-2 px-3">{isBn ? "বর্তমানে যা ব্যবহার করছে" : "Currently Using"}</th>
+                      <th className="py-2 px-3 text-right">{isBn ? "সর্বশেষ সক্রিয়" : "Last Active"}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-navy-800 text-xs">
+                    {activeSessions.map((sess) => {
+                      const isOnlineNow = Date.now() - new Date(sess.lastSeenAt).getTime() < 90000;
+                      return (
+                        <tr key={sess.sessionId}>
+                          <td className="py-2 px-3 whitespace-nowrap">
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold",
+                                isOnlineNow
+                                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                  : "bg-gray-200 dark:bg-navy-700 text-gray-500 dark:text-navy-300"
+                              )}
+                            >
+                              <span className={cn("w-1.5 h-1.5 rounded-full", isOnlineNow ? "bg-emerald-500" : "bg-gray-400")} />
+                              {isOnlineNow ? (isBn ? "অনলাইন" : "Online") : (isBn ? "নিষ্ক্রিয়" : "Idle")}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3">
+                            <div className="font-bold text-navy-900 dark:text-white">{sess.userName}</div>
+                            <div className="text-[10px] text-gray-500 dark:text-navy-300 font-mono">{sess.userEmail}</div>
+                          </td>
+                          <td className="py-2 px-3">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-navy-900/10 dark:bg-navy-700 text-navy-800 dark:text-navy-200">
+                              {sess.userRole}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-gray-600 dark:text-navy-300">{sess.deviceType}</td>
+                          <td className="py-2 px-3 font-mono text-[11px] text-gold-600 dark:text-gold-400 font-bold">
+                            {sess.currentPage}
+                          </td>
+                          <td className="py-2 px-3 text-right text-[11px] text-gray-500 dark:text-navy-300 whitespace-nowrap">
+                            {new Date(sess.lastSeenAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {activeSessions.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-5 text-center text-gray-400 dark:text-navy-400 text-xs">
+                          {isBn ? "এখনো কোনো লাইভ ইউজার সেশন রেকর্ড হয়নি।" : "No live user sessions recorded yet."}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
 
@@ -2008,6 +2119,7 @@ export default function SuperAdminPage() {
                   <option value="POS_SALE">POS_SALE</option>
                   <option value="KOT_SENT">KOT_SENT</option>
                   <option value="INVENTORY_ADJUSTMENT">INVENTORY_ADJUSTMENT</option>
+                  <option value="BAZAR_REQUISITION">BAZAR_REQUISITION</option>
                   <option value="EXPENSE_LOGGED">EXPENSE_LOGGED</option>
                 </select>
               </div>
