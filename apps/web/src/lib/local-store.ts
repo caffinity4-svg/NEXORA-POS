@@ -97,7 +97,69 @@ export function performFullFactoryReset(): void {
     localStorage.setItem(STORAGE_KEYS.ACTIVITY_LOGS, "[]");
     localStorage.removeItem(STORAGE_KEYS.TEAM_ROLES);
     localStorage.removeItem(STORAGE_KEYS.CASH_SESSION);
+    pushStoreSnapshotToServer();
   } catch {}
+}
+
+const SNAPSHOT_KEYS = [
+  STORAGE_KEYS.FACTORY_RESET,
+  STORAGE_KEYS.ORDERS,
+  STORAGE_KEYS.PRODUCTS,
+  STORAGE_KEYS.CATEGORIES,
+  STORAGE_KEYS.CUSTOMERS,
+  STORAGE_KEYS.EMPLOYEES,
+  STORAGE_KEYS.TABLES,
+  STORAGE_KEYS.INVENTORY,
+  STORAGE_KEYS.INVENTORY_MOVEMENTS,
+  STORAGE_KEYS.BAZAR_REQUISITIONS,
+  STORAGE_KEYS.EXPENSES,
+  STORAGE_KEYS.JOURNALS,
+  STORAGE_KEYS.KOT_QUEUE,
+  STORAGE_KEYS.BDS_QUEUE,
+  STORAGE_KEYS.OPEN_BILLS,
+  STORAGE_KEYS.BUSINESS_PROFILE,
+  STORAGE_KEYS.BRANCHES,
+  STORAGE_KEYS.ACTIVITY_LOGS,
+];
+
+export function exportStoreSnapshot(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  const snapshot: Record<string, string> = {};
+  try {
+    for (const k of SNAPSHOT_KEYS) {
+      const val = localStorage.getItem(k);
+      if (val !== null) snapshot[k] = val;
+    }
+  } catch {}
+  return snapshot;
+}
+
+export function importStoreSnapshot(snapshot?: Record<string, string> | null): void {
+  if (typeof window === "undefined" || !snapshot) return;
+  try {
+    for (const [k, val] of Object.entries(snapshot)) {
+      if (typeof val === "string") {
+        localStorage.setItem(k, val);
+      }
+    }
+  } catch {}
+}
+
+let _syncTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function pushStoreSnapshotToServer(): void {
+  if (typeof window === "undefined") return;
+  if (_syncTimer) clearTimeout(_syncTimer);
+  _syncTimer = setTimeout(() => {
+    try {
+      const storeData = exportStoreSnapshot();
+      void fetch("/api/sync-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storeData }),
+      }).catch(() => {});
+    } catch {}
+  }, 150);
 }
 
 export function loadCollection<T>(key: string, demoFallback: T[]): T[] {
@@ -121,6 +183,7 @@ export function saveCollection<T>(key: string, items: T[]): boolean {
   if (typeof window === "undefined") return false;
   try {
     localStorage.setItem(key, JSON.stringify(items));
+    pushStoreSnapshotToServer();
     return true;
   } catch (err) {
     console.error("Failed to save to localStorage:", key, err);
@@ -369,6 +432,7 @@ export function logStaffActivity(input: {
     const existing = getStaffActivityLogs();
     localStorage.setItem(STORAGE_KEYS.ACTIVITY_LOGS, JSON.stringify([entry, ...existing].slice(0, 150)));
     window.dispatchEvent(new Event("nexora-activity-logged"));
+    pushStoreSnapshotToServer();
   } catch {}
 }
 

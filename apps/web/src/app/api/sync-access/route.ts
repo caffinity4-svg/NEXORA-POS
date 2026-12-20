@@ -9,6 +9,7 @@ interface SyncStore {
   roles: any[];
   superAdmins: any[];
   enabledModules: Record<string, boolean> | null;
+  storeData: Record<string, string> | null;
   updatedAt: string;
 }
 
@@ -28,6 +29,7 @@ function getMemoryStore(): SyncStore {
         roles: Array.isArray(parsed.roles) ? parsed.roles : [],
         superAdmins: Array.isArray(parsed.superAdmins) ? parsed.superAdmins : [],
         enabledModules: parsed.enabledModules ?? null,
+        storeData: parsed.storeData ?? null,
         updatedAt: parsed.updatedAt || new Date().toISOString(),
       };
       return g.__nexoraSyncStore;
@@ -42,6 +44,7 @@ function getMemoryStore(): SyncStore {
     roles: [],
     superAdmins: [],
     enabledModules: null,
+    storeData: null,
     updatedAt: new Date().toISOString(),
   };
   return g.__nexoraSyncStore;
@@ -102,6 +105,9 @@ export async function POST(req: NextRequest) {
     }
     if (body.enabledModules !== undefined) {
       store.enabledModules = body.enabledModules;
+    }
+    if (body.storeData !== undefined && body.storeData !== null) {
+      store.storeData = { ...(store.storeData || {}), ...body.storeData };
     }
     store.updatedAt = new Date().toISOString();
     persistStore(store);

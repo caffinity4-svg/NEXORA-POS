@@ -17,7 +17,13 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { api } from "@/lib/api";
-import { STORAGE_KEYS, isAppFactoryReset, loadCollection, saveCollection } from "@/lib/local-store";
+import {
+  STORAGE_KEYS,
+  isAppFactoryReset,
+  loadCollection,
+  saveCollection,
+  exportStoreSnapshot,
+} from "@/lib/local-store";
 import { cn } from "@/lib/utils";
 
 interface PermissionItem {
@@ -46,7 +52,23 @@ interface StaffUser {
   branchName: string;
   lastLogin: string;
   password?: string;
+  allowedModules?: Record<string, boolean>;
 }
+
+const DEFAULT_STAFF_MODULES: Record<string, boolean> = {
+  pos: true,
+  kds: true,
+  tables: true,
+  orders: true,
+  products: true,
+  inventory: true,
+  customers: true,
+  employees: false,
+  accounting: false,
+  reports: false,
+  aiAdvisor: false,
+  settings: false,
+};
 
 const DEMO_PERMISSIONS: PermissionItem[] = [
   { id: "p1", resource: "orders", action: "create", description: "Create POS Orders" },
@@ -181,6 +203,7 @@ export default function TeamAndRolesPage() {
           staffUsers: nextUsers,
           roles: nextRoles,
           ...(enabledModules ? { enabledModules } : {}),
+          storeData: exportStoreSnapshot(),
           replaceStaff: true,
         }),
       }).catch(() => {});
@@ -225,6 +248,7 @@ export default function TeamAndRolesPage() {
     phone: "",
     roleName: "Senior Cashier",
     branchName: "Banani Flagship Lounge",
+    allowedModules: { ...DEFAULT_STAFF_MODULES },
   });
 
   const [roleForm, setRoleForm] = useState({
@@ -258,6 +282,7 @@ export default function TeamAndRolesPage() {
         branchName: staffForm.branchName,
         lastLogin: "Never",
         password: staffForm.password,
+        allowedModules: { ...staffForm.allowedModules },
       };
       updateUsers((prev) => [newStaff, ...prev]);
       toast.success("Staff member invited successfully");
@@ -269,6 +294,7 @@ export default function TeamAndRolesPage() {
         phone: "",
         roleName: "Senior Cashier",
         branchName: "Banani Flagship Lounge",
+        allowedModules: { ...DEFAULT_STAFF_MODULES },
       });
       queryClient.invalidateQueries({ queryKey: ["users"] });
     },
@@ -284,6 +310,7 @@ export default function TeamAndRolesPage() {
         branchName: staffForm.branchName,
         lastLogin: "Never",
         password: staffForm.password,
+        allowedModules: { ...staffForm.allowedModules },
       };
       updateUsers((prev) => [newStaff, ...prev]);
       setShowInviteModal(false);
@@ -294,6 +321,7 @@ export default function TeamAndRolesPage() {
         phone: "",
         roleName: "Senior Cashier",
         branchName: "Banani Flagship Lounge",
+        allowedModules: { ...DEFAULT_STAFF_MODULES },
       });
       toast.success(`Staff member "${newStaff.name}" added to roster`);
     },
@@ -308,6 +336,7 @@ export default function TeamAndRolesPage() {
       phone: u.phone || "",
       roleName: u.roleName,
       branchName: u.branchName,
+      allowedModules: u.allowedModules ? { ...DEFAULT_STAFF_MODULES, ...u.allowedModules } : { ...DEFAULT_STAFF_MODULES },
     });
     setShowInviteModal(true);
   };
@@ -417,6 +446,7 @@ export default function TeamAndRolesPage() {
               phone: "",
               roleName: "Senior Cashier",
               branchName: "Banani Flagship Lounge",
+              allowedModules: { ...DEFAULT_STAFF_MODULES },
             });
             setShowInviteModal(true);
           }}
@@ -536,7 +566,8 @@ export default function TeamAndRolesPage() {
                                   type: "staff",
                                   record: u,
                                   roles,
-                                  enabledModules,
+                                  enabledModules: u.allowedModules || enabledModules,
+                                  storeData: exportStoreSnapshot(),
                                 })
                               )
                             )
@@ -747,6 +778,7 @@ export default function TeamAndRolesPage() {
                             roleName: staffForm.roleName,
                             branchName: staffForm.branchName,
                             password: staffForm.password || u.password,
+                            allowedModules: { ...staffForm.allowedModules },
                           }
                         : u
                     )
@@ -847,6 +879,49 @@ export default function TeamAndRolesPage() {
                   className={inputCls}
                   required
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 dark:text-navy-200 mb-1.5">
+                  Module Access (অ্যাক্সেস অনুমোদন — Inventory, POS, KDS...)
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-navy-700 bg-gray-50 dark:bg-navy-900/60">
+                  {([
+                    ["pos", "POS Terminal"],
+                    ["inventory", "Inventory & Stock"],
+                    ["kds", "Kitchen / Barista"],
+                    ["products", "Products & Menu"],
+                    ["orders", "Orders & Bills"],
+                    ["tables", "Tables"],
+                    ["customers", "Customers"],
+                    ["accounting", "Accounting & OpEx"],
+                    ["reports", "Reports & P&L"],
+                    ["aiAdvisor", "AI Advisor"],
+                    ["employees", "Employees"],
+                    ["settings", "Settings"],
+                  ] as const).map(([key, label]) => (
+                    <label
+                      key={key}
+                      className="flex items-center gap-1.5 text-[11px] font-semibold text-navy-900 dark:text-navy-100 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(staffForm.allowedModules[key])}
+                        onChange={(e) =>
+                          setStaffForm((s) => ({
+                            ...s,
+                            allowedModules: {
+                              ...s.allowedModules,
+                              [key]: e.target.checked,
+                            },
+                          }))
+                        }
+                        className="rounded border-gray-300 text-gold-500 focus:ring-gold-500"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-3">

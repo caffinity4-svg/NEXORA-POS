@@ -50,6 +50,8 @@ import {
   type SuperAdminAccount,
   getStaffActivityLogs,
   clearStaffActivityLogs,
+  exportStoreSnapshot,
+  importStoreSnapshot,
   type StaffActivityLog,
 } from "@/lib/local-store";
 import { api } from "@/lib/api";
@@ -420,6 +422,7 @@ export default function SuperAdminPage() {
         body: JSON.stringify({
           tenants: nextTenants,
           replaceTenants: true,
+          storeData: exportStoreSnapshot(),
           ...(nextAdmins ? { superAdmins: nextAdmins, replaceSuperAdmins: true } : {}),
         }),
       }).catch(() => {});
@@ -1939,7 +1942,14 @@ export default function SuperAdminPage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    try {
+                      const res = await fetch("/api/sync-access", { cache: "no-store" });
+                      if (res.ok) {
+                        const json = await res.json();
+                        if (json?.data?.storeData) importStoreSnapshot(json.data.storeData);
+                      }
+                    } catch {}
                     setActivityLogs(getStaffActivityLogs());
                     toast.success(isBn ? "অ্যাক্টিভিটি লগ রিফ্রেশ হয়েছে" : "Activity logs refreshed");
                   }}
@@ -3005,7 +3015,11 @@ export default function SuperAdminPage() {
                   type="button"
                   onClick={() => {
                     const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
-                    const payload = { type: "tenant", record: credentialsTarget };
+                    const payload = {
+                      type: "tenant",
+                      record: credentialsTarget,
+                      storeData: exportStoreSnapshot(),
+                    };
                     const token = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
                     const loginUrl = `${origin}/login?provision=${encodeURIComponent(token)}`;
                     const uid = credentialsTarget.loginUserId || credentialsTarget.ownerEmail;

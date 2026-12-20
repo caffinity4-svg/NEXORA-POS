@@ -15,6 +15,7 @@ import {
   saveSubscriptionState,
   getSuperAdmins,
   logStaffActivity,
+  importStoreSnapshot,
 } from "@/lib/local-store";
 
 interface LoginResponse {
@@ -40,7 +41,11 @@ export function LoginForm() {
         record: Record<string, any>;
         roles?: any[];
         enabledModules?: Record<string, boolean> | null;
+        storeData?: Record<string, string> | null;
       };
+      if (payload?.storeData) {
+        importStoreSnapshot(payload.storeData);
+      }
       if (Array.isArray(payload?.roles) && payload.roles.length > 0) {
         localStorage.setItem(STORAGE_KEYS.TEAM_ROLES, JSON.stringify(payload.roles));
       }
@@ -289,7 +294,17 @@ export function LoginForm() {
             toast.error("Staff account suspended. Contact your store owner.");
             return "bad_password";
           }
-          const resolvedPerms = resolveStaffPermissions(matchedStaff.roleName);
+          const resolvedPerms = Array.from(
+            new Set([
+              ...resolveStaffPermissions(matchedStaff.roleName),
+              ...(matchedStaff.allowedModules?.pos ? ["orders:create", "orders:read"] : []),
+              ...(matchedStaff.allowedModules?.kds ? ["kds:bump"] : []),
+              ...(matchedStaff.allowedModules?.inventory ? ["inventory:read", "inventory:adjust"] : []),
+              ...(matchedStaff.allowedModules?.accounting ? ["accounting:read", "accounting:write"] : []),
+              ...(matchedStaff.allowedModules?.reports ? ["reports:export"] : []),
+              ...(matchedStaff.allowedModules?.settings ? ["settings:manage"] : []),
+            ])
+          );
           if (matchedStaff.allowedModules) {
             try {
               localStorage.setItem(
@@ -341,14 +356,12 @@ export function LoginForm() {
       return;
     }
 
-    const firstAttempt = tryLocalLogin(identifier, pwd);
-    if (firstAttempt === "matched" || firstAttempt === "bad_password") {
-      return;
-    }
-
-    // Pull synced tenants, staff, roles & enabledModules from server if logging in from another device
+    // Sync latest tenants, staff, roles, enabledModules & storeData (including Factory Reset) from server
     try {
-      const res = await fetch("/api/sync-access", { cache: "no-store" });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2500);
+      const res = await fetch("/api/sync-access", { cache: "no-store", signal: ctrl.signal });
+      clearTimeout(timer);
       if (res.ok) {
         const json = (await res.json()) as {
           success?: boolean;
@@ -358,10 +371,14 @@ export function LoginForm() {
             roles?: any[];
             superAdmins?: any[];
             enabledModules?: Record<string, boolean> | null;
+            storeData?: Record<string, string> | null;
           };
         };
         const synced = json?.data;
         if (synced) {
+          if (synced.storeData) {
+            importStoreSnapshot(synced.storeData);
+          }
           if (Array.isArray(synced.superAdmins) && synced.superAdmins.length > 0) {
             localStorage.setItem(STORAGE_KEYS.SUPER_ADMINS, JSON.stringify(synced.superAdmins));
           }
@@ -377,14 +394,15 @@ export function LoginForm() {
           if (synced.enabledModules) {
             localStorage.setItem("nexora_enabled_modules", JSON.stringify(synced.enabledModules));
           }
-          const syncedAttempt = tryLocalLogin(identifier, pwd);
-          if (syncedAttempt === "matched" || syncedAttempt === "bad_password") {
-            return;
-          }
         }
       }
     } catch {
-      // Ignore network errors and fall through to backend API login
+      // Offline or unreachable — fall back to local cache
+    }
+
+    const attempt = tryLocalLogin(identifier, pwd);
+    if (attempt === "matched" || attempt === "bad_password") {
+      return;
     }
 
     const result = LoginSchema.safeParse(form);
