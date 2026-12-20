@@ -747,9 +747,9 @@ export default function TeamAndRolesPage() {
 
       {/* Invite Staff Modal */}
       {showInviteModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-navy-800 rounded-2xl p-6 shadow-2xl border border-gray-100 dark:border-navy-700 w-full max-w-md space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-navy-700">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-navy-800 rounded-2xl p-5 shadow-2xl border border-gray-100 dark:border-navy-700 w-full max-w-lg max-h-[90vh] flex flex-col gap-3 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-navy-700 shrink-0">
               <h3 className="font-bold text-base text-navy-900 dark:text-white flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-gold-500" />
                 {editingStaff ? "Edit Staff Member" : "Add New Staff Member"}
@@ -790,8 +790,9 @@ export default function TeamAndRolesPage() {
                 }
                 createStaffMutation.mutate(staffForm);
               }}
-              className="space-y-3.5"
+              className="flex flex-col flex-1 min-h-0 gap-3"
             >
+              <div className="overflow-y-auto flex-1 pr-1 space-y-3">
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-navy-200 mb-1">
                   Full Legal Name
@@ -923,8 +924,9 @@ export default function TeamAndRolesPage() {
                   ))}
                 </div>
               </div>
+              </div>
 
-              <div className="flex justify-end gap-2 pt-3">
+              <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-navy-700 shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowInviteModal(false)}
