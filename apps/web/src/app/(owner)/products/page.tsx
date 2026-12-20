@@ -25,7 +25,10 @@ import {
   UtensilsCrossed,
   Image as ImageIcon,
   Upload,
+  FileSpreadsheet,
+  Download,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 import { api } from "@/lib/api";
 import { STORAGE_KEYS, loadCollection, saveCollection } from "@/lib/local-store";
 import { type ProductRecipeIngredient } from "@/lib/recipe-deduction";
@@ -391,6 +394,200 @@ export default function ProductsPage() {
     toast.success(isBn ? `${name} ক্যাটালগ থেকে মুছে ফেলা হয়েছে` : `Removed ${name} from catalog`);
   };
 
+  const handleDownloadSampleExcel = () => {
+    const sampleRows = [
+      {
+        Name: "Caramel Latte",
+        Name_BN: "ক্যারামেল লাটে",
+        Category: "Beverages & Coffee",
+        Station: "BARISTA",
+        Selling_Price: 320,
+        Costing_Price: 75,
+        Unit: "Cup",
+        SKU: "BEV-LAT-01",
+        Ingredients: "Coffee Beans:18:g; Fresh Milk:180:ml; Caramel Syrup:15:ml",
+      },
+      {
+        Name: "Grilled Chicken Burger",
+        Name_BN: "গ্রিলড চিকেন বার্গার",
+        Category: "Grills & Steaks",
+        Station: "HOT_KITCHEN",
+        Selling_Price: 380,
+        Costing_Price: 145,
+        Unit: "pcs",
+        SKU: "KIT-BRG-01",
+        Ingredients: "Chicken Breast:150:g; Burger Bun:1:pcs; Cheddar Cheese:20:g",
+      },
+    ];
+    const ws = XLSX.utils.json_to_sheet(sampleRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Products");
+    XLSX.writeFile(wb, "nexora-products-template.xlsx");
+    toast.success(
+      isBn
+        ? "স্যাম্পল এক্সেল ডাউনলোড হয়েছে! এতে প্রোডাক্ট ও ইনগ্রেডিয়েন্টস লিখে আপলোড করুন।"
+        : "Sample Excel template downloaded!"
+    );
+  };
+
+  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const firstSheet = wb.SheetNames[0];
+      if (!firstSheet) {
+        toast.error(isBn ? "এক্সেল শিটে কোনো ডেটা পাওয়া যায়নি" : "No sheet found in Excel file");
+        return;
+      }
+      const rows = XLSX.utils.sheet_to_json<Record<string, any>>(wb.Sheets[firstSheet], { defval: "" });
+      if (rows.length === 0) {
+        toast.error(isBn ? "এক্সেল শিটটি খালি!" : "Excel sheet is empty!");
+        return;
+      }
+
+      const pickField = (row: Record<string, any>, keys: string[]) => {
+        const entries = Object.entries(row);
+        for (const k of keys) {
+          const found = entries.find(([rk]) => rk.trim().toLowerCase().replace(/[\s_-]+/g, "") === k);
+          if (found && String(found[1]).trim() !== "") return String(found[1]).trim();
+        }
+        return "";
+      };
+
+      const validUnits = new Set(["g", "kg", "ml", "L", "pcs"]);
+      const nextCategories = [...categoriesList];
+      const nextInventory = loadCollection<any>(STORAGE_KEYS.INVENTORY, []);
+      const nextProducts = [...productsList];
+      let addedCount = 0;
+      let updatedCount = 0;
+
+      for (const row of rows) {
+        const name = pickField(row, ["name", "productname", "itemname", "title"]);
+        if (!name) continue;
+
+        const namebn = pickField(row, ["namebn", "banglaname", "bn"]);
+        const catName = pickField(row, ["category", "categoryname", "group"]) || "General";
+        const stationRaw = pickField(row, ["station", "kitchenstation"]).toUpperCase();
+        const station: "HOT_KITCHEN" | "BARISTA" | "BAKERY" =
+          stationRaw.includes("BARISTA") || stationRaw.includes("DRINK") || stationRaw.includes("COFFEE")
+            ? "BARISTA"
+            : stationRaw.includes("BAKERY") || stationRaw.includes("DESSERT")
+            ? "BAKERY"
+            : "HOT_KITCHEN";
+
+        const sellingRaw = pickField(row, ["sellingprice", "mainprice", "price", "baseprice", "saleprice"]);
+        const costRaw = pickField(row, ["costingprice", "costprice", "cost", "makingcost"]);
+        const sellingPrice = Math.max(0, parseFloat(sellingRaw.replace(/[^\d.]/g, "")) || 0).toFixed(2);
+        const costPrice = Math.max(0, parseFloat(costRaw.replace(/[^\d.]/g, "")) || 0).toFixed(2);
+        const unit = pickField(row, ["unit", "saleunit"]) || "pcs";
+        const sku =
+          pickField(row, ["sku", "code", "itemcode"]) ||
+          `XLS-${Math.floor(1000 + Math.random() * 9000)}`;
+        const ingredientsRaw = pickField(row, ["ingredients", "recipe", "recipeingredients", "bom"]);
+
+        let cat = nextCategories.find((c) => c.name.trim().toLowerCase() === catName.toLowerCase());
+        if (!cat) {
+          cat = {
+            id: `cat-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            name: catName,
+            color: station === "BARISTA" ? "#d4af37" : "#10b981",
+            station,
+            _count: { products: 0 },
+          };
+          nextCategories.push(cat);
+        }
+
+        const parsedRecipe: ProductRecipeIngredient[] = [];
+        if (ingredientsRaw) {
+          const parts = ingredientsRaw.split(/[;|]+/).map((p) => p.trim()).filter(Boolean);
+          for (const part of parts) {
+            const segs = part.split(/[:,-]/).map((s) => s.trim()).filter(Boolean);
+            const ingName = segs[0];
+            if (!ingName) continue;
+            const qty = Math.max(0.01, parseFloat(segs[1] || "1") || 1);
+            const rawUnit = (segs[2] || "g").trim();
+            const normalizedUnit = (validUnits.has(rawUnit)
+              ? rawUnit
+              : rawUnit.toLowerCase() === "l"
+              ? "L"
+              : "g") as ProductRecipeIngredient["unit"];
+
+            let stockMatch = nextInventory.find(
+              (s: any) => s.product?.name?.trim().toLowerCase() === ingName.toLowerCase()
+            );
+            if (!stockMatch) {
+              stockMatch = {
+                id: `stk-xls-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+                quantity: "0",
+                costPerUnit: "0",
+                product: {
+                  name: ingName,
+                  sku: `RAW-${Math.floor(100 + Math.random() * 900)}`,
+                  unit: normalizedUnit,
+                },
+              };
+              nextInventory.unshift(stockMatch);
+            }
+            parsedRecipe.push({
+              stockItemId: stockMatch.id,
+              ingredientName: stockMatch.product?.name || ingName,
+              qty,
+              unit: normalizedUnit,
+            });
+          }
+        }
+
+        const existingIdx = nextProducts.findIndex(
+          (p) =>
+            p.name.trim().toLowerCase() === name.toLowerCase() ||
+            (p.sku && p.sku.trim().toLowerCase() === sku.toLowerCase())
+        );
+
+        const productObj: ProductItem = {
+          id: existingIdx >= 0 ? nextProducts[existingIdx].id : `p-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          name,
+          namebn: namebn || (existingIdx >= 0 ? nextProducts[existingIdx].namebn : undefined),
+          sku,
+          basePrice: sellingPrice,
+          costPrice,
+          taxRate: existingIdx >= 0 ? nextProducts[existingIdx].taxRate : "5",
+          unit,
+          stock: existingIdx >= 0 ? nextProducts[existingIdx].stock : 30,
+          imageUrl: existingIdx >= 0 ? nextProducts[existingIdx].imageUrl : undefined,
+          isActive: true,
+          category: { id: cat.id, name: cat.name, color: cat.color, station: cat.station },
+          recipe: parsedRecipe.length > 0 ? parsedRecipe : existingIdx >= 0 ? nextProducts[existingIdx].recipe : [],
+        };
+
+        if (existingIdx >= 0) {
+          nextProducts[existingIdx] = productObj;
+          updatedCount++;
+        } else {
+          nextProducts.unshift(productObj);
+          addedCount++;
+        }
+      }
+
+      setCategoriesList(nextCategories);
+      saveCollection(STORAGE_KEYS.CATEGORIES, nextCategories);
+      saveCollection(STORAGE_KEYS.INVENTORY, nextInventory);
+      saveProducts(nextProducts);
+      window.dispatchEvent(new Event("nexora-inventory-updated"));
+
+      toast.success(
+        isBn
+          ? `এক্সেল ইমপোর্ট সম্পন্ন! নতুন ${addedCount}টি, আপডেট ${updatedCount}টি পণ্য ও রেসিপি যুক্ত হয়েছে।`
+          : `Excel imported! Added ${addedCount}, updated ${updatedCount} products with ingredients.`
+      );
+    } catch {
+      toast.error(isBn ? "এক্সেল ফাইলটি পড়া যায়নি। স্যাম্পল ফরম্যাট চেক করুন।" : "Failed to read Excel file.");
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header Banner */}
@@ -411,7 +608,25 @@ export default function ProductsPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleDownloadSampleExcel}
+            className="px-3.5 py-2.5 rounded-xl bg-navy-800 hover:bg-navy-700 text-emerald-400 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 transition-all"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{isBn ? "স্যাম্পল এক্সেল" : "Sample Excel"}</span>
+          </button>
+          <label className="px-3.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all">
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>{isBn ? "এক্সেল আপলোড" : "Upload Excel"}</span>
+            <input
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleExcelUpload}
+              className="hidden"
+            />
+          </label>
           <button
             onClick={() => setIsAddCatOpen(true)}
             className="px-4 py-2.5 rounded-xl bg-navy-800 hover:bg-navy-700 text-slate-200 border border-navy-700 text-xs font-bold transition-all"
@@ -592,9 +807,9 @@ export default function ProductsPage() {
 
       {/* Modal 1: Add Product */}
       {isAddProductOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-navy-900 border border-navy-700 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-navy-800">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-navy-900 border border-navy-700 rounded-2xl max-w-lg w-full max-h-[92vh] flex flex-col p-4 sm:p-6 gap-4 shadow-2xl animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-navy-800 shrink-0">
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <Package className="w-5 h-5 text-gold-400" />
                 <span>
@@ -618,7 +833,8 @@ export default function ProductsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateProduct} className="space-y-4">
+            <form onSubmit={handleCreateProduct} className="flex flex-col flex-1 min-h-0 gap-3">
+              <div className="overflow-y-auto flex-1 pr-1 space-y-4">
               {/* Product Image Upload Box */}
               <div>
                 <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-1.5 flex items-center justify-between">
@@ -893,8 +1109,9 @@ export default function ProductsPage() {
                   </div>
                 )}
               </div>
+              </div>
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-navy-800">
+              <div className="flex justify-end gap-3 pt-3 border-t border-navy-800 shrink-0">
                 <button
                   type="button"
                   onClick={() => {

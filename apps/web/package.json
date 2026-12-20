@@ -13,8 +13,8 @@
   },
   "dependencies": {
     "@nexora/shared": "workspace:*",
-    "@nexora/validators": "workspace:*",
     "@nexora/ui": "workspace:*",
+    "@nexora/validators": "workspace:*",
     "@tanstack/react-query": "^5.62.16",
     "@tanstack/react-query-devtools": "^5.62.16",
     "axios": "^1.7.9",
@@ -30,6 +30,7 @@
     "react-hot-toast": "^2.5.1",
     "socket.io-client": "^4.8.1",
     "tailwind-merge": "^2.6.0",
+    "xlsx": "^0.18.5",
     "zod": "^3.24.1",
     "zustand": "^5.0.3"
   },
