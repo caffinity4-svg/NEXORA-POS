@@ -1,0 +1,113 @@
+import { NextRequest, NextResponse } from "next/server";
+import fs from "fs";
+import path from "path";
+import os from "os";
+
+interface SyncStore {
+  tenants: any[];
+  staffUsers: any[];
+  roles: any[];
+  superAdmins: any[];
+  enabledModules: Record<string, boolean> | null;
+  updatedAt: string;
+}
+
+const STORE_FILE = path.join(os.tmpdir(), "nexora-access-sync.json");
+
+function getMemoryStore(): SyncStore {
+  const g = globalThis as unknown as { __nexoraSyncStore?: SyncStore };
+  if (g.__nexoraSyncStore) return g.__nexoraSyncStore;
+
+  try {
+    if (fs.existsSync(STORE_FILE)) {
+      const raw = fs.readFileSync(STORE_FILE, "utf-8");
+      const parsed = JSON.parse(raw) as SyncStore;
+      g.__nexoraSyncStore = {
+        tenants: Array.isArray(parsed.tenants) ? parsed.tenants : [],
+        staffUsers: Array.isArray(parsed.staffUsers) ? parsed.staffUsers : [],
+        roles: Array.isArray(parsed.roles) ? parsed.roles : [],
+        superAdmins: Array.isArray(parsed.superAdmins) ? parsed.superAdmins : [],
+        enabledModules: parsed.enabledModules ?? null,
+        updatedAt: parsed.updatedAt || new Date().toISOString(),
+      };
+      return g.__nexoraSyncStore;
+    }
+  } catch {
+    // ignore read errors
+  }
+
+  g.__nexoraSyncStore = {
+    tenants: [],
+    staffUsers: [],
+    roles: [],
+    superAdmins: [],
+    enabledModules: null,
+    updatedAt: new Date().toISOString(),
+  };
+  return g.__nexoraSyncStore;
+}
+
+function persistStore(store: SyncStore) {
+  const g = globalThis as unknown as { __nexoraSyncStore?: SyncStore };
+  g.__nexoraSyncStore = store;
+  try {
+    fs.writeFileSync(STORE_FILE, JSON.stringify(store), "utf-8");
+  } catch {
+    // ignore write errors in read-only runtimes
+  }
+}
+
+function mergeById(existing: any[], incoming: any[]): any[] {
+  const map = new Map<string, any>();
+  for (const item of existing) {
+    if (item?.id) map.set(String(item.id), item);
+  }
+  for (const item of incoming) {
+    if (item?.id) map.set(String(item.id), item);
+  }
+  return Array.from(map.values());
+}
+
+export async function GET() {
+  const store = getMemoryStore();
+  return NextResponse.json({ success: true, data: store });
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as Partial<SyncStore> & {
+      replaceTenants?: boolean;
+      replaceStaff?: boolean;
+      replaceSuperAdmins?: boolean;
+    };
+    const store = getMemoryStore();
+
+    if (Array.isArray(body.tenants)) {
+      store.tenants = body.replaceTenants
+        ? body.tenants
+        : mergeById(store.tenants, body.tenants);
+    }
+    if (Array.isArray(body.staffUsers)) {
+      store.staffUsers = body.replaceStaff
+        ? body.staffUsers
+        : mergeById(store.staffUsers, body.staffUsers);
+    }
+    if (Array.isArray(body.roles)) {
+      store.roles = mergeById(store.roles, body.roles);
+    }
+    if (Array.isArray(body.superAdmins)) {
+      store.superAdmins = body.replaceSuperAdmins
+        ? body.superAdmins
+        : mergeById(store.superAdmins, body.superAdmins);
+    }
+    if (body.enabledModules !== undefined) {
+      store.enabledModules = body.enabledModules;
+    }
+    store.updatedAt = new Date().toISOString();
+    persistStore(store);
+
+    return NextResponse.json({ success: true, data: store });
+  } catch {
+    return NextResponse.json({ success: false, message: "Invalid sync payload" }, { status: 400 });
+  }
+}

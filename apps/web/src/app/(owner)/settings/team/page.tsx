@@ -169,16 +169,38 @@ export default function TeamAndRolesPage() {
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [roles, setRoles] = useState<RoleItem[]>(DEMO_ROLES);
 
+  const syncTeamToServer = (nextUsers: StaffUser[], nextRoles: RoleItem[]) => {
+    try {
+      let enabledModules: Record<string, boolean> | null = null;
+      const rawMods = localStorage.getItem("nexora_enabled_modules");
+      if (rawMods) enabledModules = JSON.parse(rawMods);
+      void fetch("/api/sync-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          staffUsers: nextUsers,
+          roles: nextRoles,
+          ...(enabledModules ? { enabledModules } : {}),
+          replaceStaff: true,
+        }),
+      }).catch(() => {});
+    } catch {}
+  };
+
   useEffect(() => {
     const reset = isAppFactoryReset();
-    setUsers(loadCollection<StaffUser>(STORAGE_KEYS.TEAM_USERS, reset ? [] : DEMO_USERS));
-    setRoles(loadCollection<RoleItem>(STORAGE_KEYS.TEAM_ROLES, DEMO_ROLES));
+    const loadedUsers = loadCollection<StaffUser>(STORAGE_KEYS.TEAM_USERS, reset ? [] : DEMO_USERS);
+    const loadedRoles = loadCollection<RoleItem>(STORAGE_KEYS.TEAM_ROLES, DEMO_ROLES);
+    setUsers(loadedUsers);
+    setRoles(loadedRoles);
+    syncTeamToServer(loadedUsers, loadedRoles);
   }, []);
 
   const updateUsers = (updater: (prev: StaffUser[]) => StaffUser[]) => {
     setUsers((prev) => {
       const next = updater(prev);
       saveCollection(STORAGE_KEYS.TEAM_USERS, next);
+      syncTeamToServer(next, roles);
       return next;
     });
   };
@@ -187,6 +209,7 @@ export default function TeamAndRolesPage() {
     setRoles((prev) => {
       const next = updater(prev);
       saveCollection(STORAGE_KEYS.TEAM_ROLES, next);
+      syncTeamToServer(users, next);
       return next;
     });
   };
@@ -501,8 +524,22 @@ export default function TeamAndRolesPage() {
                         onClick={() => {
                           const origin =
                             typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+                          let enabledModules: Record<string, boolean> | null = null;
+                          try {
+                            const rawMods = localStorage.getItem("nexora_enabled_modules");
+                            if (rawMods) enabledModules = JSON.parse(rawMods);
+                          } catch {}
                           const token = btoa(
-                            unescape(encodeURIComponent(JSON.stringify({ type: "staff", record: u })))
+                            unescape(
+                              encodeURIComponent(
+                                JSON.stringify({
+                                  type: "staff",
+                                  record: u,
+                                  roles,
+                                  enabledModules,
+                                })
+                              )
+                            )
                           );
                           navigator.clipboard?.writeText(
                             `${origin}/login?provision=${encodeURIComponent(token)}`

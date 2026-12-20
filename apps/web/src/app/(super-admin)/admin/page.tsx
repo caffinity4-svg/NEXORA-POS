@@ -412,10 +412,25 @@ export default function SuperAdminPage() {
   const [plans, setPlans] = useState<SubscriptionPlan[]>(INITIAL_PLANS);
   const [payments, setPayments] = useState<RentPaymentRecord[]>([]);
 
+  const syncAdminToServer = (nextTenants: PlatformTenant[], nextAdmins?: SuperAdminAccount[]) => {
+    try {
+      void fetch("/api/sync-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenants: nextTenants,
+          replaceTenants: true,
+          ...(nextAdmins ? { superAdmins: nextAdmins, replaceSuperAdmins: true } : {}),
+        }),
+      }).catch(() => {});
+    } catch {}
+  };
+
   const updateTenants = (updater: (prev: PlatformTenant[]) => PlatformTenant[]) => {
     setTenants((prev) => {
       const next = updater(prev);
       saveCollection(STORAGE_KEYS.ADMIN_TENANTS, next);
+      syncAdminToServer(next);
       return next;
     });
   };
@@ -439,9 +454,12 @@ export default function SuperAdminPage() {
   useEffect(() => {
     try {
       const rawT = localStorage.getItem(STORAGE_KEYS.ADMIN_TENANTS);
-      setTenants(rawT !== null ? JSON.parse(rawT) : INITIAL_TENANTS);
+      const loadedTenants = rawT !== null ? JSON.parse(rawT) : INITIAL_TENANTS;
+      setTenants(loadedTenants);
+      syncAdminToServer(loadedTenants, getSuperAdmins());
     } catch {
       setTenants(INITIAL_TENANTS);
+      syncAdminToServer(INITIAL_TENANTS, getSuperAdmins());
     }
     try {
       const rawP = localStorage.getItem(STORAGE_KEYS.ADMIN_PLANS);

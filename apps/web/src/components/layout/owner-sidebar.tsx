@@ -69,19 +69,38 @@ export function OwnerSidebar() {
     { href: "/settings", label: t.nav.settings, icon: Settings },
     ...(user?.isSuperAdmin ? [{ href: "/admin", label: "Super Admin", icon: Shield }] : []),
   ].filter((item) => {
-    if (user?.isSuperAdmin || !enabledModules) return true;
-    if (item.href === "/pos" && enabledModules.pos === false) return false;
-    if ((item.href === "/kds" || item.href === "/bds") && enabledModules.kds === false) return false;
-    if (item.href === "/tables" && enabledModules.tables === false) return false;
-    if (item.href === "/orders" && enabledModules.orders === false) return false;
-    if (item.href === "/products" && enabledModules.products === false) return false;
-    if (item.href === "/inventory" && enabledModules.inventory === false) return false;
-    if (item.href === "/customers" && enabledModules.customers === false) return false;
-    if (item.href === "/employees" && enabledModules.employees === false) return false;
-    if (item.href === "/accounting" && enabledModules.accounting === false) return false;
-    if (item.href === "/reports" && enabledModules.reports === false) return false;
-    if (item.href === "/ai" && enabledModules.aiAdvisor === false) return false;
-    if (item.href.startsWith("/settings") && enabledModules.settings === false) return false;
+    if (user?.isSuperAdmin) return true;
+    if (enabledModules) {
+      if (item.href === "/pos" && enabledModules.pos === false) return false;
+      if ((item.href === "/kds" || item.href === "/bds") && enabledModules.kds === false) return false;
+      if (item.href === "/tables" && enabledModules.tables === false) return false;
+      if (item.href === "/orders" && enabledModules.orders === false) return false;
+      if (item.href === "/products" && enabledModules.products === false) return false;
+      if (item.href === "/inventory" && enabledModules.inventory === false) return false;
+      if (item.href === "/customers" && enabledModules.customers === false) return false;
+      if (item.href === "/employees" && enabledModules.employees === false) return false;
+      if (item.href === "/accounting" && enabledModules.accounting === false) return false;
+      if (item.href === "/reports" && enabledModules.reports === false) return false;
+      if (item.href === "/ai" && enabledModules.aiAdvisor === false) return false;
+      if (item.href.startsWith("/settings") && enabledModules.settings === false) return false;
+    }
+
+    const perms = user?.permissions || [];
+    if (perms.length === 0 || perms.includes("*:*")) return true;
+    const hasAny = (...keys: string[]) => keys.some((k) => perms.includes(k));
+    if (item.href === "/dashboard" || item.href === "/sync") return true;
+    if (item.href === "/pos") return hasAny("orders:create");
+    if (item.href === "/tables") return hasAny("orders:create", "orders:read");
+    if (item.href === "/kds" || item.href === "/bds") return hasAny("kds:bump");
+    if (item.href === "/orders") return hasAny("orders:read", "orders:create", "orders:refund");
+    if (item.href === "/products") return hasAny("inventory:read", "inventory:adjust", "orders:create");
+    if (item.href === "/inventory") return hasAny("inventory:read", "inventory:adjust");
+    if (item.href === "/customers") return hasAny("orders:read", "orders:create");
+    if (item.href === "/employees") return hasAny("settings:manage");
+    if (item.href === "/accounting") return hasAny("accounting:read", "accounting:write");
+    if (item.href === "/reports") return hasAny("reports:export", "accounting:read");
+    if (item.href === "/ai") return hasAny("reports:export", "accounting:read", "settings:manage");
+    if (item.href.startsWith("/settings")) return hasAny("settings:manage");
     return true;
   });
 

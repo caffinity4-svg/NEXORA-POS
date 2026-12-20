@@ -38,7 +38,15 @@ export function LoginForm() {
       const payload = JSON.parse(json) as {
         type: "tenant" | "staff";
         record: Record<string, any>;
+        roles?: any[];
+        enabledModules?: Record<string, boolean> | null;
       };
+      if (Array.isArray(payload?.roles) && payload.roles.length > 0) {
+        localStorage.setItem(STORAGE_KEYS.TEAM_ROLES, JSON.stringify(payload.roles));
+      }
+      if (payload?.enabledModules) {
+        localStorage.setItem("nexora_enabled_modules", JSON.stringify(payload.enabledModules));
+      }
       if (payload?.type === "tenant" && payload.record?.id) {
         const existingRaw = localStorage.getItem(STORAGE_KEYS.ADMIN_TENANTS);
         const list = existingRaw ? (JSON.parse(existingRaw) as any[]) : [];
@@ -46,6 +54,9 @@ export function LoginForm() {
         if (idx >= 0) list[idx] = { ...list[idx], ...payload.record };
         else list.unshift(payload.record);
         localStorage.setItem(STORAGE_KEYS.ADMIN_TENANTS, JSON.stringify(list));
+        if (payload.record.modules) {
+          localStorage.setItem("nexora_enabled_modules", JSON.stringify(payload.record.modules));
+        }
         setForm((f) => ({
           ...f,
           email: payload.record.loginUserId || payload.record.ownerEmail || "",
@@ -58,6 +69,12 @@ export function LoginForm() {
         if (idx >= 0) list[idx] = { ...list[idx], ...payload.record };
         else list.unshift(payload.record);
         localStorage.setItem(STORAGE_KEYS.TEAM_USERS, JSON.stringify(list));
+        if (payload.record.allowedModules) {
+          localStorage.setItem(
+            "nexora_enabled_modules",
+            JSON.stringify(payload.record.allowedModules)
+          );
+        }
         setForm((f) => ({ ...f, email: payload.record.email || "" }));
         toast.success("Staff access synced to this device! Enter your password to sign in.");
       }
@@ -83,22 +100,49 @@ export function LoginForm() {
     },
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrors({});
-
-    const identifier = form.email.trim().toLowerCase();
-    const pwd = form.password.trim();
-
-    if (!identifier) {
-      setErrors({ email: "User ID or email is required" });
-      return;
+  const resolveStaffPermissions = (roleName: string): string[] => {
+    const normalized = roleName.trim().toLowerCase();
+    if (normalized === "owner / executive admin" || normalized === "super_admin") {
+      return ["*:*"];
     }
-    if (!pwd) {
-      setErrors({ password: "Password is required" });
-      return;
+    try {
+      const rawRoles = localStorage.getItem(STORAGE_KEYS.TEAM_ROLES);
+      if (rawRoles) {
+        const roles = JSON.parse(rawRoles) as Array<{
+          name: string;
+          permissions?: Array<{ permission: { resource: string; action: string } }>;
+        }>;
+        const matchedRole = roles.find((r) => r.name.trim().toLowerCase() === normalized);
+        if (matchedRole?.permissions?.length) {
+          return matchedRole.permissions.map(
+            (p) => `${p.permission.resource}:${p.permission.action}`
+          );
+        }
+      }
+    } catch {}
+    if (normalized.includes("manager")) {
+      return [
+        "orders:create",
+        "orders:read",
+        "orders:refund",
+        "inventory:read",
+        "inventory:adjust",
+        "accounting:read",
+        "accounting:write",
+        "reports:export",
+        "kds:bump",
+      ];
     }
+    if (normalized.includes("cashier")) {
+      return ["orders:create", "orders:read", "orders:refund"];
+    }
+    if (normalized.includes("kitchen") || normalized.includes("barista")) {
+      return ["orders:read", "kds:bump"];
+    }
+    return ["orders:read"];
+  };
 
+  const tryLocalLogin = (identifier: string, pwd: string): "matched" | "bad_password" | "not_found" => {
     // Super Admin login (supports all Super Admin Gmails/passwords managed in /admin)
     const superAdmins = getSuperAdmins();
     const matchedAdminById = superAdmins.find(
@@ -108,7 +152,7 @@ export function LoginForm() {
       if (matchedAdminById.password.trim() !== pwd) {
         setErrors({ password: "Incorrect password for Super Admin account" });
         toast.error("Incorrect password for Super Admin account");
-        return;
+        return "bad_password";
       }
       const matchedAdmin = matchedAdminById;
       const superUser: UserProfile = {
@@ -125,7 +169,7 @@ export function LoginForm() {
       } catch {}
       toast.success(`Welcome, ${matchedAdmin.name}!`);
       router.push("/admin");
-      return;
+      return "matched";
     }
 
     // Check Super-Admin provisioned client accounts in localStorage first
@@ -159,12 +203,12 @@ export function LoginForm() {
           if ((matchedById.loginPassword || "").trim() !== pwd) {
             setErrors({ password: "Incorrect password for this User ID" });
             toast.error("Incorrect password for this User ID");
-            return;
+            return "bad_password";
           }
           const matched = matchedById;
           if (matched.status === "SUSPENDED") {
             toast.error("Account suspended. Please contact platform administrator.");
-            return;
+            return "bad_password";
           }
           const clientUser: UserProfile = {
             id: `owner-${matched.id}`,
@@ -214,7 +258,7 @@ export function LoginForm() {
           });
           toast.success(`Welcome, ${matched.ownerName || matched.name}!`);
           router.push("/dashboard");
-          return;
+          return "matched";
         }
       }
 
@@ -229,6 +273,7 @@ export function LoginForm() {
           status: string;
           roleName: string;
           password?: string;
+          allowedModules?: Record<string, boolean>;
         }>;
         const matchedStaffById = staffList.find(
           (u) => u.email?.trim().toLowerCase() === identifier
@@ -237,19 +282,28 @@ export function LoginForm() {
           if ((matchedStaffById.password || "").trim() !== pwd) {
             setErrors({ password: "Incorrect password for this Staff ID" });
             toast.error("Incorrect password for this Staff ID");
-            return;
+            return "bad_password";
           }
           const matchedStaff = matchedStaffById;
           if (matchedStaff.status === "SUSPENDED") {
             toast.error("Staff account suspended. Contact your store owner.");
-            return;
+            return "bad_password";
+          }
+          const resolvedPerms = resolveStaffPermissions(matchedStaff.roleName);
+          if (matchedStaff.allowedModules) {
+            try {
+              localStorage.setItem(
+                "nexora_enabled_modules",
+                JSON.stringify(matchedStaff.allowedModules)
+              );
+            } catch {}
           }
           const staffUser: UserProfile = {
             id: matchedStaff.id,
             email: matchedStaff.email,
             name: matchedStaff.name,
             isSuperAdmin: false,
-            permissions: ["*:*"],
+            permissions: resolvedPerms,
             roles: [matchedStaff.roleName],
           };
           setAuth(staffUser, `nexora-staff-${matchedStaff.id}-${Date.now()}`);
@@ -262,11 +316,75 @@ export function LoginForm() {
           });
           toast.success(`Welcome, ${matchedStaff.name} (${matchedStaff.roleName})!`);
           router.push("/dashboard");
-          return;
+          return "matched";
         }
       }
     } catch {
-      // Fall through to backend API login
+      // Fall through
+    }
+    return "not_found";
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrors({});
+
+    const identifier = form.email.trim().toLowerCase();
+    const pwd = form.password.trim();
+
+    if (!identifier) {
+      setErrors({ email: "User ID or email is required" });
+      return;
+    }
+    if (!pwd) {
+      setErrors({ password: "Password is required" });
+      return;
+    }
+
+    const firstAttempt = tryLocalLogin(identifier, pwd);
+    if (firstAttempt === "matched" || firstAttempt === "bad_password") {
+      return;
+    }
+
+    // Pull synced tenants, staff, roles & enabledModules from server if logging in from another device
+    try {
+      const res = await fetch("/api/sync-access", { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          success?: boolean;
+          data?: {
+            tenants?: any[];
+            staffUsers?: any[];
+            roles?: any[];
+            superAdmins?: any[];
+            enabledModules?: Record<string, boolean> | null;
+          };
+        };
+        const synced = json?.data;
+        if (synced) {
+          if (Array.isArray(synced.superAdmins) && synced.superAdmins.length > 0) {
+            localStorage.setItem(STORAGE_KEYS.SUPER_ADMINS, JSON.stringify(synced.superAdmins));
+          }
+          if (Array.isArray(synced.tenants) && synced.tenants.length > 0) {
+            localStorage.setItem(STORAGE_KEYS.ADMIN_TENANTS, JSON.stringify(synced.tenants));
+          }
+          if (Array.isArray(synced.staffUsers) && synced.staffUsers.length > 0) {
+            localStorage.setItem(STORAGE_KEYS.TEAM_USERS, JSON.stringify(synced.staffUsers));
+          }
+          if (Array.isArray(synced.roles) && synced.roles.length > 0) {
+            localStorage.setItem(STORAGE_KEYS.TEAM_ROLES, JSON.stringify(synced.roles));
+          }
+          if (synced.enabledModules) {
+            localStorage.setItem("nexora_enabled_modules", JSON.stringify(synced.enabledModules));
+          }
+          const syncedAttempt = tryLocalLogin(identifier, pwd);
+          if (syncedAttempt === "matched" || syncedAttempt === "bad_password") {
+            return;
+          }
+        }
+      }
+    } catch {
+      // Ignore network errors and fall through to backend API login
     }
 
     const result = LoginSchema.safeParse(form);
