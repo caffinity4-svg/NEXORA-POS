@@ -1,4 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="8" fill="#0F1629"/>
-  <path d="M9 23V9L23 23V9" stroke="#D4AF37" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="nexoraBg" x1="8" y1="8" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B1324" />
+      <stop offset="55%" stop-color="#13223D" />
+      <stop offset="100%" stop-color="#090F1D" />
+    </linearGradient>
+    <linearGradient id="nexoraGold" x1="24" y1="24" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="45%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#B45309" />
+    </linearGradient>
+    <linearGradient id="nexoraGoldSoft" x1="24" y1="96" x2="104" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D97706" />
+      <stop offset="100%" stop-color="#FDE68A" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#nexoraBg)" stroke="url(#nexoraGold)" stroke-width="4" />
+  <rect x="13" y="13" width="102" height="102" rx="21" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1.5" />
+  <!-- Geometric N Monogram -->
+  <path d="M34 94V34H47.5L80.5 74.5V34H94V94H80.5L47.5 53.5V94H34Z" fill="url(#nexoraGold)" />
+  <!-- Commerce Node / Crown Spark -->
+  <path d="M94 24L98.5 31.5L106 36L98.5 40.5L94 48L89.5 40.5L82 36L89.5 31.5L94 24Z" fill="url(#nexoraGoldSoft)" />
+  <circle cx="40.75" cy="24" r="3.5" fill="#FDE68A" />
 </svg>

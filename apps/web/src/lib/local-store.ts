@@ -332,9 +332,9 @@ export function getDefaultSuperAdmins(): SuperAdminAccount[] {
   return [
     {
       id: "sa-primary",
-      name: "NEXORA Super Admin",
-      email: (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || "admin@nexorapos.com").toLowerCase(),
-      password: process.env.NEXT_PUBLIC_SUPER_ADMIN_PASSWORD || "NexoraSuperAdmin@2026",
+      name: "NEXORA Master Admin",
+      email: (process.env.NEXT_PUBLIC_SUPER_ADMIN_EMAIL || "nexorabusinesssystem@gmail.com").toLowerCase(),
+      password: process.env.NEXT_PUBLIC_SUPER_ADMIN_PASSWORD || "Nexora@12",
       role: "Primary Super Admin",
       createdAt: "2026-01-01",
     },
@@ -344,10 +344,22 @@ export function getDefaultSuperAdmins(): SuperAdminAccount[] {
 export function getSuperAdmins(): SuperAdminAccount[] {
   if (typeof window === "undefined") return getDefaultSuperAdmins();
   try {
+    const defaults = getDefaultSuperAdmins();
     const raw = localStorage.getItem(STORAGE_KEYS.SUPER_ADMINS);
-    if (!raw) return getDefaultSuperAdmins();
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : getDefaultSuperAdmins();
+    if (!Array.isArray(parsed) || parsed.length === 0) return defaults;
+    const primary = defaults[0];
+    // Upgrade legacy default sa-primary or ensure primary owner email is always active
+    const upgraded = parsed.map((sa: SuperAdminAccount) =>
+      sa.id === "sa-primary" && sa.email?.toLowerCase() === "admin@nexorapos.com"
+        ? primary
+        : sa
+    );
+    const hasPrimaryEmail = upgraded.some(
+      (sa: SuperAdminAccount) => sa.email?.trim().toLowerCase() === primary.email
+    );
+    return hasPrimaryEmail ? upgraded : [primary, ...upgraded];
   } catch {
     return getDefaultSuperAdmins();
   }

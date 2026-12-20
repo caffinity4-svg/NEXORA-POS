@@ -37,6 +37,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { BrandLogo } from "@/components/brand-logo";
 import {
   STORAGE_KEYS,
   isAppFactoryReset,
@@ -1157,9 +1158,7 @@ export default function SuperAdminPage() {
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
-            <div className="w-11 h-11 rounded-2xl bg-navy-900 text-gold-400 border border-gold-500/30 flex items-center justify-center shadow-md">
-              <Shield className="w-6 h-6" />
-            </div>
+            <BrandLogo size={44} />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-black text-navy-900 dark:text-white">
