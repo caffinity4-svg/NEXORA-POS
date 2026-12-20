@@ -26,7 +26,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 import { useTranslations } from "@/lib/i18n";
-import { BrandLogo } from "@/components/brand-logo";
 
 export function OwnerSidebar() {
   const pathname = usePathname();
@@ -116,7 +115,9 @@ export function OwnerSidebar() {
     <aside className="w-64 h-full flex-shrink-0 bg-navy-900 text-white flex flex-col border-r border-navy-800">
       <div className="px-5 py-5 border-b border-navy-800 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <BrandLogo size={38} />
+          <div className="w-9 h-9 rounded-xl bg-gold-500 flex items-center justify-center shadow-sm">
+            <span className="text-navy-900 font-extrabold text-lg">N</span>
+          </div>
           <div>
             <span className="text-white font-bold text-lg tracking-tight block leading-none">
               NEXORA
