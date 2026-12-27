@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth-store";
 import {
   STORAGE_KEYS,
+  getBusinessProfile,
   saveBusinessProfile,
   getSubscriptionState,
   saveSubscriptionState,
@@ -279,6 +280,9 @@ export function LoginForm() {
           roleName: string;
           password?: string;
           allowedModules?: Record<string, boolean>;
+          tenantId?: string;
+          tenantName?: string;
+          createdByEmail?: string;
         }>;
         const matchedStaffById = staffList.find(
           (u) => u.email?.trim().toLowerCase() === identifier
@@ -294,25 +298,88 @@ export function LoginForm() {
             toast.error("Staff account suspended. Contact your store owner.");
             return "bad_password";
           }
-          const resolvedPerms = Array.from(
-            new Set([
-              ...resolveStaffPermissions(matchedStaff.roleName),
-              ...(matchedStaff.allowedModules?.pos ? ["orders:create", "orders:read"] : []),
-              ...(matchedStaff.allowedModules?.kds ? ["kds:bump"] : []),
-              ...(matchedStaff.allowedModules?.inventory ? ["inventory:read", "inventory:adjust"] : []),
-              ...(matchedStaff.allowedModules?.accounting ? ["accounting:read", "accounting:write"] : []),
-              ...(matchedStaff.allowedModules?.reports ? ["reports:export"] : []),
-              ...(matchedStaff.allowedModules?.settings ? ["settings:manage"] : []),
-            ])
-          );
-          if (matchedStaff.allowedModules) {
+
+          // Resolve parent business / tenant info from ADMIN_TENANTS or businessProfile
+          let parentTenant: any = null;
+          try {
+            const rawTenants = localStorage.getItem(STORAGE_KEYS.ADMIN_TENANTS);
+            if (rawTenants) {
+              const allTenants = JSON.parse(rawTenants) as any[];
+              parentTenant =
+                allTenants.find(
+                  (t) =>
+                    (matchedStaff.tenantId && t.id === matchedStaff.tenantId) ||
+                    (matchedStaff.createdByEmail &&
+                      (t.loginUserId?.toLowerCase() === matchedStaff.createdByEmail.toLowerCase() ||
+                        t.ownerEmail?.toLowerCase() === matchedStaff.createdByEmail.toLowerCase())) ||
+                    (matchedStaff.tenantName &&
+                      t.name?.toLowerCase() === matchedStaff.tenantName.toLowerCase())
+                ) || null;
+            }
+          } catch {}
+
+          // Combine parent tenant modules and staff-specific allowedModules
+          const parentMods = parentTenant?.modules as Record<string, boolean> | undefined;
+          const staffMods = matchedStaff.allowedModules;
+          let effectiveModules: Record<string, boolean> | null = null;
+          if (parentMods || staffMods) {
+            const keys = new Set([
+              ...Object.keys(parentMods || {}),
+              ...Object.keys(staffMods || {}),
+            ]);
+            effectiveModules = {};
+            for (const k of keys) {
+              const pAllowed = parentMods ? parentMods[k] !== false : true;
+              const sAllowed = staffMods ? staffMods[k] !== false : true;
+              effectiveModules[k] = pAllowed && sAllowed;
+            }
+          }
+
+          let resolvedPerms = resolveStaffPermissions(matchedStaff.roleName);
+          if (effectiveModules) {
+            resolvedPerms = Array.from(
+              new Set([
+                ...(effectiveModules.pos ? ["orders:create", "orders:read"] : []),
+                ...(effectiveModules.kds ? ["kds:bump"] : []),
+                ...(effectiveModules.inventory ? ["inventory:read", "inventory:adjust"] : []),
+                ...(effectiveModules.accounting ? ["accounting:read", "accounting:write"] : []),
+                ...(effectiveModules.reports ? ["reports:export"] : []),
+                ...(effectiveModules.settings ? ["settings:manage"] : []),
+                ...resolvedPerms.filter((perm) => {
+                  if (perm === "*:*") return false;
+                  if (perm.startsWith("orders:") && effectiveModules?.pos === false && effectiveModules?.orders === false) return false;
+                  if (perm.startsWith("kds:") && effectiveModules?.kds === false) return false;
+                  if (perm.startsWith("inventory:") && effectiveModules?.inventory === false) return false;
+                  if (perm.startsWith("accounting:") && effectiveModules?.accounting === false) return false;
+                  if (perm.startsWith("reports:") && effectiveModules?.reports === false) return false;
+                  if (perm.startsWith("settings:") && effectiveModules?.settings === false) return false;
+                  return true;
+                }),
+              ])
+            );
             try {
               localStorage.setItem(
                 "nexora_enabled_modules",
-                JSON.stringify(matchedStaff.allowedModules)
+                JSON.stringify(effectiveModules)
               );
             } catch {}
+          } else {
+            try {
+              localStorage.removeItem("nexora_enabled_modules");
+            } catch {}
           }
+
+          const currentProfile = getBusinessProfile();
+          const resolvedBizName =
+            parentTenant?.name || matchedStaff.tenantName || currentProfile?.name || "NEXORA POS";
+          saveBusinessProfile({
+            name: resolvedBizName,
+            phone: parentTenant?.ownerPhone || currentProfile?.phone || "",
+            address: currentProfile?.address || "",
+            industryMode: parentTenant?.industryMode || currentProfile?.industryMode || "RESTAURANT",
+          });
+          window.dispatchEvent(new Event("nexora-business-profile-updated"));
+
           const staffUser: UserProfile = {
             id: matchedStaff.id,
             email: matchedStaff.email,
@@ -320,6 +387,16 @@ export function LoginForm() {
             isSuperAdmin: false,
             permissions: resolvedPerms,
             roles: [matchedStaff.roleName],
+            tenant: {
+              id: parentTenant?.id || matchedStaff.tenantId || "default",
+              name: resolvedBizName,
+              slug: parentTenant?.slug || "store",
+              industryMode: (parentTenant?.industryMode as any) || "RESTAURANT",
+              currency: "BDT",
+              currencySymbol: "৳",
+              language: "en",
+              timezone: "Asia/Dhaka",
+            },
           };
           setAuth(staffUser, `nexora-staff-${matchedStaff.id}-${Date.now()}`);
           logStaffActivity({

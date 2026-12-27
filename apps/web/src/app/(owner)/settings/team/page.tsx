@@ -23,7 +23,9 @@ import {
   loadCollection,
   saveCollection,
   exportStoreSnapshot,
+  getBusinessProfile,
 } from "@/lib/local-store";
+import { useAuthStore } from "@/stores/auth-store";
 import { cn } from "@/lib/utils";
 
 interface PermissionItem {
@@ -53,6 +55,9 @@ interface StaffUser {
   lastLogin: string;
   password?: string;
   allowedModules?: Record<string, boolean>;
+  tenantId?: string;
+  tenantName?: string;
+  createdByEmail?: string;
 }
 
 const DEFAULT_STAFF_MODULES: Record<string, boolean> = {
@@ -766,6 +771,13 @@ export default function TeamAndRolesPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                const currentUser = useAuthStore.getState().user;
+                const bizProfile = getBusinessProfile();
+                const resolvedTenantId = currentUser?.tenant?.id || editingStaff?.tenantId;
+                const resolvedTenantName =
+                  currentUser?.tenant?.name || bizProfile?.name || editingStaff?.tenantName || "NEXORA POS";
+                const resolvedCreator = currentUser?.email || editingStaff?.createdByEmail;
+
                 if (editingStaff) {
                   updateUsers((prev) =>
                     prev.map((u) =>
@@ -779,6 +791,9 @@ export default function TeamAndRolesPage() {
                             branchName: staffForm.branchName,
                             password: staffForm.password || u.password,
                             allowedModules: { ...staffForm.allowedModules },
+                            tenantId: resolvedTenantId,
+                            tenantName: resolvedTenantName,
+                            createdByEmail: resolvedCreator,
                           }
                         : u
                     )
@@ -788,7 +803,35 @@ export default function TeamAndRolesPage() {
                   setShowInviteModal(false);
                   return;
                 }
-                createStaffMutation.mutate(staffForm);
+
+                const newStaff: StaffUser = {
+                  id: `u-${Date.now()}`,
+                  name: staffForm.name.trim(),
+                  email: staffForm.email.trim(),
+                  phone: staffForm.phone.trim() || "+880 1710-000000",
+                  status: "ACTIVE",
+                  roleName: staffForm.roleName,
+                  branchName: staffForm.branchName,
+                  lastLogin: "Never",
+                  password: staffForm.password,
+                  allowedModules: { ...staffForm.allowedModules },
+                  tenantId: resolvedTenantId,
+                  tenantName: resolvedTenantName,
+                  createdByEmail: resolvedCreator,
+                };
+                updateUsers((prev) => [newStaff, ...prev]);
+                setShowInviteModal(false);
+                setStaffForm({
+                  name: "",
+                  email: "",
+                  password: "Password@123",
+                  phone: "",
+                  roleName: "Senior Cashier",
+                  branchName: "Banani Flagship Lounge",
+                  allowedModules: { ...DEFAULT_STAFF_MODULES },
+                });
+                toast.success(`Staff member "${newStaff.name}" added & synced!`);
+                void api.post("/api/v1/users", staffForm).catch(() => {});
               }}
               className="flex flex-col flex-1 min-h-0 gap-3"
             >

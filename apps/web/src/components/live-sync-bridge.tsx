@@ -92,12 +92,36 @@ export function LiveSyncBridge() {
                     JSON.stringify(matchedStaff.allowedModules)
                   );
                 }
+                const nextPerms = Array.from(
+                  new Set([
+                    ...(matchedStaff.allowedModules?.pos ? ["orders:create", "orders:read"] : []),
+                    ...(matchedStaff.allowedModules?.kds ? ["kds:bump"] : []),
+                    ...(matchedStaff.allowedModules?.inventory ? ["inventory:read", "inventory:adjust"] : []),
+                    ...(matchedStaff.allowedModules?.accounting ? ["accounting:read", "accounting:write"] : []),
+                    ...(matchedStaff.allowedModules?.reports ? ["reports:export"] : []),
+                    ...(matchedStaff.allowedModules?.settings ? ["settings:manage"] : []),
+                  ])
+                );
+                if (nextPerms.length > 0) {
+                  useAuthStore.setState((state) =>
+                    state.user
+                      ? {
+                          user: {
+                            ...state.user,
+                            permissions: nextPerms,
+                            roles: [matchedStaff.roleName || state.user.roles?.[0] || "STAFF"],
+                          },
+                        }
+                      : state
+                  );
+                }
               }
             }
           } else if (data.enabledModules && !user.isSuperAdmin) {
             localStorage.setItem("nexora_enabled_modules", JSON.stringify(data.enabledModules));
           }
 
+          window.dispatchEvent(new Event("nexora-business-profile-updated"));
           window.dispatchEvent(new CustomEvent("nexora-live-sync", { detail: data }));
           window.dispatchEvent(new Event("nexora-inventory-updated"));
           window.dispatchEvent(new Event("nexora-activity-logged"));
